@@ -28,7 +28,7 @@ Une fois installée, l'application fonctionne aussi hors ligne.
 - Comparaison de deux PDF : différences de texte mot à mot et différences visuelles (images, tracés, mise en forme), vue côte à côte, liste des changements, rapport exportable
 - Caviardage réel : le contenu masqué est supprimé du fichier enregistré
 - Signature numérique avec certificat (.p12/.pfx, PKCS#7 SHA-256), mention visible facultative, création d'un certificat auto-signé
-- Horodatage certifié de la signature (RFC 3161 : Sectigo, FreeTSA, DigiCert ou service configuré), via un petit relais à héberger
+- Horodatage certifié de la signature (RFC 3161, services gratuits : Sectigo, FreeTSA, DigiCert), via un petit relais à héberger
 - Protection par mot de passe à l'export (chiffrement AES 256 bits) ; les PDF protégés s'ouvrent avec leur mot de passe et restent modifiables
 - Export : PDF (standard ou aplati en images), Word, Excel, Markdown, texte, PNG
 
@@ -50,7 +50,7 @@ Pour l'activer avec Vercel :
 2. Folio est alors servi à l'adresse du projet Vercel, et le relais à `/api/tsa` : l'horodatage y fonctionne sans rien configurer.
 3. Pour continuer à utiliser la version GitHub Pages, indiquez dans la boîte de signature l'adresse du relais : `https://<votre-projet>.vercel.app/api/tsa`.
 
-Service d'horodatage personnalisé (par exemple un prestataire qualifié eIDAS) : définissez dans Vercel les variables d'environnement `TSA_URL` et, si le service demande une authentification, `TSA_AUTH` (`identifiant:motdepasse`), puis choisissez « Service configuré sur le relais ».
+Les services proposés (Sectigo, FreeTSA, DigiCert) sont gratuits, tout comme l'hébergement du relais sur l'offre gratuite de Vercel.
 
 ## Organisation
 

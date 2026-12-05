@@ -4,7 +4,7 @@ import { h } from './core.js';
 
 const SIG_HEX = 44000;   // place réservée pour la signature et son horodatage (22 000 octets)
 
-export const TSA_SERVICES = { sectigo: 'Sectigo', freetsa: 'FreeTSA', digicert: 'DigiCert', custom: 'Service configuré sur le relais' };
+export const TSA_SERVICES = { sectigo: 'Sectigo', freetsa: 'FreeTSA', digicert: 'DigiCert' };   // services gratuits uniquement
 export const defaultRelay = () => new URL('../api/tsa', import.meta.url).href;
 let loading = null;
 function forgeLib() {

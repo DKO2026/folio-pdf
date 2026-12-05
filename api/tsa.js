@@ -26,8 +26,7 @@ module.exports = async (req, res) => {
   if (req.method !== 'POST') return fail(405, 'POST attendu');
 
   const name = new URL(req.url, 'http://relais').searchParams.get('tsa') || 'sectigo';
-  // service personnalisé (par exemple un prestataire qualifié) : variables d'environnement TSA_URL et, si besoin, TSA_AUTH (identifiant:motdepasse)
-  const target = name === 'custom' ? process.env.TSA_URL : UPSTREAM[name];
+  const target = UPSTREAM[name];   // services gratuits uniquement
   if (!target) return fail(400, 'service d\'horodatage inconnu');
 
   let body;
@@ -35,7 +34,6 @@ module.exports = async (req, res) => {
   if (body.length < 30 || body.length > 4096 || body[0] !== 0x30) return fail(400, 'requête d\'horodatage invalide');
 
   const headers = { 'Content-Type': 'application/timestamp-query' };
-  if (name === 'custom' && process.env.TSA_AUTH) headers.Authorization = 'Basic ' + Buffer.from(process.env.TSA_AUTH).toString('base64');
   try {
     const r = await fetch(target, { method: 'POST', headers, body, signal: AbortSignal.timeout(15000) });
     const buf = Buffer.from(await r.arrayBuffer());
