@@ -25,7 +25,7 @@ export async function buildPdf(pages = S.pages, opts = {}) {
     if (docs.has(id)) return docs.get(id);
     const s = S.sources.get(id); let bytes = s.bytes, d = null;
     try { if (s.pdf.annotationStorage.size > 0) bytes = await s.pdf.saveDocument(); } catch (e) { console.warn(e); }
-    try { d = await PDFDocument.load(bytes, { updateMetadata: false }); } catch (e) { console.warn('source non modifiable, pages aplaties', e); }
+    try { d = await PDFDocument.load(bytes, { updateMetadata: false, password: s.password }); } catch (e) { console.warn('source non modifiable, pages aplaties', e); }
     docs.set(id, d); return d;
   };
   const needsRaster = (p) => opts.raster || p.annots.some((a) => a.type === 'redact');
@@ -171,6 +171,8 @@ export async function buildPdf(pages = S.pages, opts = {}) {
     if (m.keywords != null) out.setKeywords(m.keywords.split(',').map((k) => k.trim()).filter(Boolean));
   }
   out.setProducer('Folio PDF'); out.setModificationDate(new Date());
+  if (opts.password) out.encrypt({ userPassword: opts.password, ownerPassword: opts.password,
+    permissions: { printing: 'highResolution', modifying: true, copying: true, annotating: true, fillingForms: true, contentAccessibility: true, documentAssembly: true } });
   return out.save();
 }
 

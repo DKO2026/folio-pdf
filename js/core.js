@@ -79,17 +79,17 @@ export async function addSource(bytes, name) {
     standardFontDataUrl: VENDOR + 'standard_fonts/',
     wasmUrl: VENDOR + 'wasm/',
   });
-  let cancelled = false;
+  let cancelled = false, password;
   task.onPassword = (update, reason) => {
     askPassword(name, reason === pdfjs.PasswordResponses.INCORRECT_PASSWORD).then((pw) => {
-      if (pw == null) { cancelled = true; task.destroy(); } else update(pw);
+      if (pw == null) { cancelled = true; task.destroy(); } else { password = pw; update(pw); }
     });
   };
   let pdf;
   try { pdf = await task.promise; }
   catch (e) { if (cancelled) return null; throw e; }
   const id = uid();
-  const src = { id, name, bytes: keep, pdf };
+  const src = { id, name, bytes: keep, pdf, password };
   S.sources.set(id, src);
   const pages = [];
   for (let i = 1; i <= pdf.numPages; i++) {

@@ -330,6 +330,7 @@ async function save(opts) {
     const hasRedact = S.pages.some((p) => p.annots.some((a) => a.type === 'redact'));
     const bytes = await buildPdf(S.pages, opts);
     const okSave = await saveFile(new Blob([bytes], { type: 'application/pdf' }), pdfName());
+    if (okSave && opts?.password) toast('PDF protégé par mot de passe.', 'ok');
     if (okSave) { S.dirty = false; if (hasRedact) toast('Les zones caviardées ont été supprimées du fichier (pages concernées converties en image).', 'ok'); }
   });
 }
@@ -348,13 +349,21 @@ async function exportDialog() {
     h('option', { value: 'txt', text: 'Texte brut (.txt)' }));
   const dpi = h('select', { id: 'ex-dpi' }, [['100', '100 ppp, fichier léger'], ['150', '150 ppp, équilibré'], ['220', '220 ppp, impression']].map(([v, t]) => h('option', { value: v, text: t, selected: v === '150' })));
   const dpiF = field('Résolution des pages aplaties', dpi); dpiF.hidden = true;
+  const pw1 = h('input', { type: 'password', id: 'ex-pw', autocomplete: 'new-password', placeholder: 'Laisser vide pour ne pas protéger' }), pw2 = h('input', { type: 'password', id: 'ex-pw2', autocomplete: 'new-password' });
+  const pwF = h('div', { class: 'row' }, field('Mot de passe d\'ouverture', pw1), field('Confirmer', pw2));
+  const pwNote = h('p', { text: 'Le fichier est chiffré (AES 256 bits) : sans le mot de passe, il ne peut pas être ouvert, et il n\'existe aucun moyen de le récupérer en cas d\'oubli.' });
   const note = h('p', { hidden: true, text: 'La conversion reprend le texte du PDF et reconstruit sa structure d\'après la position des lignes. Les images, les polices et la mise en page exacte ne sont pas reprises ; les pages scannées et les mises en page sur plusieurs colonnes donnent un résultat approximatif.' });
-  mode.addEventListener('change', () => { dpiF.hidden = mode.value !== 'img'; note.hidden = !(mode.value in FORMATS); });
-  const ok = await dialog({ title: 'Exporter le document', ok: 'Exporter', body: [field('Format', mode), dpiF, note] });
+  mode.addEventListener('change', () => { const pdf = mode.value === 'std' || mode.value === 'img'; dpiF.hidden = mode.value !== 'img'; note.hidden = !(mode.value in FORMATS); pwF.hidden = pwNote.hidden = !pdf; });
+  const ok = await dialog({ title: 'Exporter le document', ok: 'Exporter', body: [field('Format', mode), dpiF, pwF, pwNote, note],
+    onOk: () => {
+      if (pwF.hidden || (!pw1.value && !pw2.value)) return true;
+      if (pw1.value !== pw2.value) { toast('Les deux mots de passe ne sont pas identiques.', 'error'); pw2.focus(); return false; }
+      return true;
+    } });
   if (!ok) return;
   if (mode.value in FORMATS) convertTo(mode.value);
   else if (mode.value === 'txt') busy('Extraction du texte', exportText);
-  else save(mode.value === 'img' ? { raster: true, dpi: +dpi.value, quality: 0.82 } : {});
+  else save({ ...(mode.value === 'img' ? { raster: true, dpi: +dpi.value, quality: 0.82 } : {}), password: pw1.value || undefined });
 }
 async function splitDialog() {
   const n = S.pages.length;
@@ -440,7 +449,8 @@ const tool = (t) => () => setTool(S.tool === t && t !== 'select' ? 'select' : t)
 const CMDS = [
   { id: 'open', label: 'Ouvrir un fichier…', key: 'Ctrl+O', run: () => $('#file-open').click() },
   { id: 'save', label: 'Enregistrer le PDF', key: 'Ctrl+S', run: () => save() },
-  { id: 'export', label: 'Exporter… (PDF, Word, Excel, Markdown)', run: exportDialog },
+  { id: 'export', label: 'Exporter… (PDF protégé, Word, Excel, Markdown)', run: exportDialog },
+  { id: 'export-pw', label: 'Enregistrer avec un mot de passe…', run: exportDialog },
   { id: 'export-docx', label: 'Exporter en Word (.docx)', run: () => convertTo('docx') },
   { id: 'export-xlsx', label: 'Exporter en Excel (.xlsx)', run: () => convertTo('xlsx') },
   { id: 'export-md', label: 'Exporter en Markdown (.md)', run: () => convertTo('md') },

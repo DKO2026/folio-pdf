@@ -26,6 +26,7 @@ Une fois installée, l'application fonctionne aussi hors ligne.
 - Pages : réordonner, pivoter, dupliquer, supprimer, extraire, fusionner, diviser
 - OCR : reconnaissance du texte des pages scannées (français, anglais), avec redressement des pages de travers ; le PDF enregistré devient cherchable
 - Caviardage réel : le contenu masqué est supprimé du fichier enregistré
+- Protection par mot de passe à l'export (chiffrement AES 256 bits) ; les PDF protégés s'ouvrent avec leur mot de passe et restent modifiables
 - Export : PDF (standard ou aplati en images), Word, Excel, Markdown, texte, PNG
 
 ## Lancer en local
@@ -52,4 +53,4 @@ puis ouvrez http://localhost:8765.
 
 ## Limites
 
-Le texte modifié est masqué puis réécrit par-dessus : l'ancien texte reste dans le fichier sous le masque (utiliser le caviardage pour une suppression réelle). Pas de protection par mot de passe à l'export.
+Le texte modifié est masqué puis réécrit par-dessus : l'ancien texte reste dans le fichier sous le masque (utiliser le caviardage pour une suppression réelle).
