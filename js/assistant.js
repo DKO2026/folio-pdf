@@ -4,6 +4,7 @@
 import { S, $, h, on, toast, inHost } from './core.js';
 import { _test as conv } from './convert.js';
 import { scrollToPage } from './viewer.js';
+import { tr, lang as uiLang } from './i18n.js';
 
 // ---------- Texte du document ----------
 let cache = null;
@@ -180,7 +181,7 @@ function render(el, text) {
       if (!part) continue;
       const b = part.match(/^\*\*([^*]+)\*\*$/), pg = part.match(/^\[p\.\s?(\d+)\]$/);
       if (b) parent.append(h('strong', { text: b[1] }));
-      else if (pg) parent.append(h('button', { class: 'pgchip', type: 'button', text: 'p. ' + pg[1], title: 'Aller à la page ' + pg[1], onclick: () => { scrollToPage(+pg[1] - 1); if (innerWidth < 760) toggle(false); } }));
+      else if (pg) parent.append(h('button', { class: 'pgchip', type: 'button', text: 'p. ' + pg[1], title: tr('Aller à la page ' + pg[1]), onclick: () => { scrollToPage(+pg[1] - 1); if (innerWidth < 760) toggle(false); } }));
       else parent.append(part);
     }
   };
@@ -204,7 +205,7 @@ async function ask(kind, question) {
   const model = $('#ai-model').value, langSel = $('#ai-lang').value;
   if (!S.pages.length) return;
   busyNow = true; stopFlag = false; $('#ai-send').disabled = $('#ai-sum').disabled = true;
-  addMsg('user', kind === 'sum' ? (langSel === 'en' ? 'Summarize this document' : 'Résumer ce document') : question);
+  addMsg('user', kind === 'sum' ? (langSel === 'en' || (langSel === 'auto' && uiLang === 'en') ? 'Summarise this document' : 'Résumer ce document') : question);
   const out = addMsg('bot', '…');
   try {
     const doc = await passages();
@@ -239,7 +240,7 @@ async function ask(kind, question) {
     const why = /device was lost|GPUBuffer|Instance reference|out of memory|disposed/i.test(msg) ? 'La carte graphique de cet appareil n\'a pas tenu la charge (mémoire insuffisante ou pilote instable). Essayez un modèle plus léger, fermez d\'autres onglets, ou utilisez l\'analyse rapide.'
       : /fetch|network|load/i.test(msg) ? 'Le modèle n\'a pas pu être téléchargé : vérifiez votre connexion, puis réessayez.' : msg;
     if (engine) { try { await engine.unload(); } catch {} } engine = null; engineKey = null;   // on repart d'un état propre au prochain essai
-    render(out, '**Impossible d\'utiliser l\'IA locale.** ' + why + '\n\nL\'analyse rapide reste disponible dans le menu du haut de ce panneau.');
+    render(out, tr('**Impossible d\'utiliser l\'IA locale.**') + ' ' + tr(why) + '\n\n' + tr('L\'analyse rapide reste disponible dans le menu du haut de ce panneau.'));
   } finally { busyNow = false; $('#ai-send').disabled = $('#ai-sum').disabled = false; $('#ai-stop').hidden = true; }
 }
 
@@ -268,7 +269,7 @@ function build() {
   panel = h('aside', { id: 'assistant', hidden: true },
     h('div', { class: 'ai-head' }, h('strong', { text: 'Assistant' }), h('span', { class: 'grow' }), h('button', { class: 'icon sm', type: 'button', 'aria-label': 'Fermer l\'assistant', text: '×', onclick: () => toggle(false) })),
     h('div', { class: 'ai-conf' }, model, lang, note, h('p', { class: 'ai-note', id: 'ai-status', hidden: true })),
-    h('div', { id: 'ai-log', 'aria-live': 'polite' }),
+    h('div', { id: 'ai-log', 'aria-live': 'polite', 'data-empty': tr('Demandez un résumé du document ouvert, ou posez une question précise : l\'assistant répond à partir du texte et indique les pages.') }),
     h('div', { class: 'ai-input' },
       h('div', { class: 'ai-actions' }, h('button', { class: 'ghost sm', id: 'ai-sum', type: 'button', text: 'Résumer le document', onclick: () => ask('sum') }), h('button', { class: 'ghost sm', id: 'ai-stop', type: 'button', text: 'Arrêter', hidden: true, onclick: () => { stopFlag = true; } }),
         h('span', { class: 'grow' }), h('button', { class: 'sm', type: 'button', text: 'Effacer', onclick: () => $('#ai-log').replaceChildren() })),

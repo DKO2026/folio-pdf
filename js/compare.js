@@ -4,6 +4,7 @@ import { S, $, h, toast, busy, saveFile, baseName } from './core.js';
 import { textRuns } from './textedit.js';
 import { rotVec } from './geom.js';
 import { loadFile } from './sidebar.js';
+import { tr, lang } from './i18n.js';
 
 // ---------- Différences de texte (algorithme de Myers) ----------
 function myers(a, b, maxD = 2500) {
@@ -210,7 +211,7 @@ function report(nameA, nameB, changes, visual) {
     visual.forEach((v, i) => { const b = v.a || v.b; out.push(`${i + 1}. Page ${v.page + 1} : ${v.label}` + (v.label === 'Différence visuelle' ? `, zone de ${Math.round(b.w)} × ${Math.round(b.h)} pt à ${Math.round(b.x)} pt du bord gauche et ${Math.round(b.y)} pt du haut` : '')); });
     out.push('');
   }
-  return out.join('\n');
+  return out.map((l) => tr(l)).join('\n');
 }
 
 export async function compareWith(file) {
@@ -235,7 +236,7 @@ export async function compareWith(file) {
   const list = h('div', { class: 'clist', id: 'cmp-list' }), chips = h('span', { class: 'cchips' });
   const pos = h('span', { class: 'mono' });
   const prevB = h('button', { class: 'ghost sm', text: '↑ Précédente', onclick: () => go(cur - 1) }), nextB = h('button', { class: 'ghost sm', text: 'Suivante ↓', onclick: () => go(cur + 1) });
-  const repB = h('button', { class: 'ghost sm', text: 'Exporter le rapport', onclick: () => saveFile(new Blob([report(nameA, nameB, changes, visual)], { type: 'text/markdown' }), `${baseName()}-comparaison.md`) });
+  const repB = h('button', { class: 'ghost sm', text: 'Exporter le rapport', onclick: () => saveFile(new Blob([report(nameA, nameB, changes, visual)], { type: 'text/markdown' }), `${baseName()}-${lang === 'fr' ? 'comparaison' : 'comparison'}.md`) });
 
   const center = (pane, i) => {
     const el = pane.querySelector(sel(i)); if (!el) return false;

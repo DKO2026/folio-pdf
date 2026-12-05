@@ -2,6 +2,7 @@
 // La structure (titres, paragraphes, listes, tableaux) est reconstruite à partir de la position du texte.
 import { S, pdfjs, pageText, saveFile, baseName } from './core.js';
 import { editHit } from './geom.js';
+import { tr } from './i18n.js';
 
 // ---------- Analyse de la mise en page ----------
 async function pageLines(p) {
@@ -98,7 +99,7 @@ async function analyze() {
   const body = [...sizes.entries()].sort((a, b) => b[1] - a[1])[0][0];
   return S.pages.map((p, i) => ({
     n: i + 1, blocks: buildBlocks(all[i], body),
-    notes: p.annots.filter((a) => (a.type === 'note' || a.type === 'text') && a.text && !a.angle).map((a) => ({ kind: a.type === 'note' ? 'Note' : 'Texte ajouté', text: a.text })),
+    notes: p.annots.filter((a) => (a.type === 'note' || a.type === 'text') && a.text && !a.angle).map((a) => ({ kind: tr(a.type === 'note' ? 'Note' : 'Texte ajouté'), text: a.text })),
   }));
 }
 

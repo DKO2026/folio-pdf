@@ -1,6 +1,7 @@
 // Signature numérique du PDF avec un certificat (PKCS#7 détaché, SHA-256) — tout se fait localement.
 // Le certificat (.p12 / .pfx) et sa clé privée ne quittent jamais l'appareil et ne sont pas conservés.
 import { h } from './core.js';
+import { tr, lang, locale } from './i18n.js';
 
 const SIG_HEX = 44000;   // place réservée pour la signature et son horodatage (22 000 octets)
 
@@ -86,10 +87,11 @@ export async function addPlaceholder(out, page, sign, PDFLib) {
     const font = await out.embedFont(StandardFonts.Helvetica), bold = await out.embedFont(StandardFonts.HelveticaBold);
     const safe = (s, f) => { const set = new Set(f.getCharacterSet()); return [...s].map((ch) => (set.has(ch.codePointAt(0)) ? ch : '?')).join(''); };
     const fit = (s, f, size, max) => { s = safe(s, f); while (s.length > 4 && f.widthOfTextAtSize(s, size) > max) s = s.slice(0, -2); return s; };
-    const lines = [['F1', 7, 'Signé numériquement par', font], ['F2', 10.5, c.name, bold],
-      ['F1', 7, 'Le ' + sign.date.toLocaleDateString('fr-FR') + ' à ' + sign.date.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) + (sign.location ? ' · ' + sign.location : ''), font]];
-    if (sign.reason) lines.push(['F1', 7, 'Motif : ' + sign.reason, font]);
-    if (sign.tsa) lines.push(['F1', 7, 'Horodatage certifié : ' + (TSA_SERVICES[sign.tsa.service] || sign.tsa.service), font]);
+    const day = sign.date.toLocaleDateString(locale()), hour = sign.date.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
+    const lines = [['F1', 7, tr('Signé numériquement par'), font], ['F2', 10.5, c.name, bold],
+      ['F1', 7, (lang === 'fr' ? 'Le ' + day + ' à ' + hour : day + ' at ' + hour) + (sign.location ? ' · ' + sign.location : ''), font]];
+    if (sign.reason) lines.push(['F1', 7, tr('Motif : ' + sign.reason), font]);
+    if (sign.tsa) lines.push(['F1', 7, tr('Horodatage certifié : ' + (TSA_SERVICES[sign.tsa.service] || sign.tsa.service)), font]);
     const o = PDFLib, ops = [o.pushGraphicsState(), o.setLineWidth(0.8), o.setStrokingColor(rgb(0.06, 0.42, 0.31)), o.setFillingColor(rgb(0.97, 0.99, 0.98)),
       o.rectangle(0.5, 0.5, w - 1, hh - 1), o.fillAndStroke(), o.setFillingColor(rgb(0.06, 0.42, 0.31)), o.rectangle(0.5, 0.5, 4, hh - 1), o.fill(),
       o.setFillingColor(rgb(0.09, 0.13, 0.11)), o.beginText(), o.moveText(12, hh - 4)];

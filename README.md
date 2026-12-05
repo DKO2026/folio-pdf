@@ -6,6 +6,8 @@ Lecteur et éditeur de PDF qui fonctionne entièrement dans le navigateur : aucu
 
 **→ https://dko2026.github.io/folio-pdf/** (ou https://folio-pdf-three.vercel.app)
 
+Interface en français et en anglais : la langue suit celle du navigateur, et se change dans le menu ⋯ (« Language: English » / « Langue : Français »).
+
 ## Installer l'application
 
 Ouvrez le lien ci-dessus, puis :

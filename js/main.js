@@ -7,6 +7,7 @@ import { initSidebar, renderThumbs, targets, rotatePages, deletePages, duplicate
 import { buildPdf, exportText, exportPng, printPdf, parseRanges } from './exporter.js';
 import { textWidth, LH, d2b, dispSize } from './geom.js';
 import { convert, FORMATS } from './convert.js';
+import { initI18n, tr, lang, setLang, locale } from './i18n.js';
 import { compareWith } from './compare.js';
 import { toggle as toggleAssistant } from './assistant.js';
 import { recognizePages, textLength, ocrAvailable, OCR_LANGS } from './ocr.js';
@@ -122,6 +123,7 @@ async function makeSample() {
   const W = 595.28, H = 841.89, M = 64;
   const mk = (title, kicker) => {
     const p = doc.addPage([W, H]);
+    const draw = p.drawText.bind(p); p.drawText = (t, o) => draw(tr(t), o);   // document d'exemple dans la langue de l'interface
     p.drawText(kicker, { x: M, y: H - 70, size: 9, font: bold, color: green });
     p.drawText(title, { x: M, y: H - 112, size: 34, font: it, color: ink });
     p.drawLine({ start: { x: M, y: H - 128 }, end: { x: W - M, y: H - 128 }, thickness: 0.8, color: grey });
@@ -175,7 +177,7 @@ async function makeSample() {
   para(p, y - 18, [
     'À l\'inverse, l\'outil « Correcteur » pose un simple cache blanc : pratique pour masquer une',
     'mention avant d\'écrire par-dessus, mais le contenu d\'origine reste dans le fichier.'], { color: grey });
-  doc.setTitle('Bienvenue dans Folio'); doc.setAuthor('Folio PDF');
+  doc.setTitle(tr('Bienvenue dans Folio')); doc.setAuthor('Folio PDF');
   return doc.save();
 }
 
@@ -265,14 +267,14 @@ function stampImage(text, color, sub) {
   return c.toDataURL('image/png');
 }
 async function stampDialog() {
-  const today = new Date().toLocaleDateString('fr-FR');
+  const today = new Date().toLocaleDateString(locale());
   const presets = [['APPROUVÉ', '#2b8a3e'], ['REFUSÉ', '#c92a2a'], ['BROUILLON', '#5c677d'], ['CONFIDENTIEL', '#c92a2a'], ['PAYÉ', '#1864ab'], ['COPIE', '#5c677d'], ['URGENT', '#d9480f'], ['REÇU', '#1864ab', today], ['VALIDÉ', '#2b8a3e', today]];
   let chosen = null;
   const custom = h('input', { type: 'text', id: 'stamp-text', placeholder: 'Texte libre, par exemple « À RÉVISER »', maxlength: '28' });
   const col = h('select', { id: 'stamp-color' }, [['#c92a2a', 'Rouge'], ['#2b8a3e', 'Vert'], ['#1864ab', 'Bleu'], ['#5c677d', 'Gris'], ['#17201c', 'Noir']].map(([v, t]) => h('option', { value: v, text: t })));
   const res = await dialog({
     title: 'Apposer un tampon', ok: 'Créer ce tampon',
-    body: [h('div', { class: 'stamps' }, presets.map(([t, c, s]) => { const u = stampImage(t, c, s); return h('button', { type: 'button', onclick: () => { chosen = u; $('dialog[open]')?.close(); } }, h('img', { src: u, alt: t + (s ? ' ' + s : '') })); })),
+    body: [h('div', { class: 'stamps' }, presets.map(([t0, c, s]) => { const t = tr(t0), u = stampImage(t, c, s); return h('button', { type: 'button', onclick: () => { chosen = u; $('dialog[open]')?.close(); } }, h('img', { src: u, alt: t + (s ? ' ' + s : '') })); })),
       h('div', { class: 'row' }, field('Tampon personnalisé', custom), field('Couleur', col))],
     onOk: () => (custom.value.trim() ? stampImage(custom.value.trim().toUpperCase(), col.value) : (toast('Choisissez un modèle ou saisissez un texte.'), false)),
   });
@@ -290,7 +292,7 @@ const scopeSelect = (id) => h('select', { id }, h('option', { value: 'all', text
 const scopePages = (v) => (v === 'sel' ? targets() : S.pages);
 
 async function watermarkDialog() {
-  const text = h('input', { type: 'text', id: 'wm-text', value: 'CONFIDENTIEL' }), size = h('input', { type: 'number', id: 'wm-size', value: '64', min: '8', max: '200' });
+  const text = h('input', { type: 'text', id: 'wm-text', value: tr('CONFIDENTIEL') }), size = h('input', { type: 'number', id: 'wm-size', value: '64', min: '8', max: '200' });
   const angle = h('input', { type: 'number', id: 'wm-angle', value: '45', min: '-90', max: '90' }), op = h('input', { type: 'range', id: 'wm-op', min: '0.05', max: '1', step: '0.05', value: '0.18' });
   const color = h('input', { type: 'color', id: 'wm-color', value: '#c92a2a', style: 'height:34px;padding:2px' }), scope = scopeSelect('wm-scope');
   const ok = await dialog({ title: 'Ajouter un filigrane', ok: 'Ajouter',
@@ -313,7 +315,7 @@ async function numberDialog() {
   if (!ok) return;
   const N = S.pages.length + (+start.value || 1) - 1, s = +size.value || 10;
   addTextToPages(S.pages, (p, i) => {
-    const n = i + (+start.value || 1), t = fmt.value === 'n' ? String(n) : fmt.value === 'n/N' ? `${n} / ${N}` : `Page ${n} sur ${N}`, tw = textWidth(t, s);
+    const n = i + (+start.value || 1), t = fmt.value === 'n' ? String(n) : fmt.value === 'n/N' ? `${n} / ${N}` : tr(`Page ${n} sur ${N}`), tw = textWidth(t, s);
     const [dw, dh] = dispSize(p), [x, y] = d2b(p, pos.value === 'bc' ? (dw - tw) / 2 : dw - tw - 36, pos.value === 'tr' ? 24 : dh - 30 - s);
     return { text: t, size: s, color: '#333333', x, y, angle: p.rot };
   });
@@ -388,7 +390,7 @@ async function certDialog() {
       try { return await openCertificate(p12, pw.value); } catch (e) { toast(e.message, 'error'); return false; }
     } });
   if (!res || !res.cert) return;
-  if (res.expired) toast('Attention : ce certificat a expiré le ' + res.notAfter.toLocaleDateString('fr-FR') + '. La signature sera signalée comme non valide.', 'error');
+  if (res.expired) toast('Attention : ce certificat a expiré le ' + res.notAfter.toLocaleDateString(locale()) + '. La signature sera signalée comme non valide.', 'error');
   const [pg, corner] = where.value.split('-');
   let tsa = null;
   if (tsaOn.checked) {
@@ -397,7 +399,7 @@ async function certDialog() {
     try { localStorage.setItem('folio.tsaRelay', relay); } catch {}
     tsa = { service: tsaSvc.value, relay: relay || null };
   }
-  await save({ sign: { tsa, cert: res, reason: reason.value.trim(), location: loc.value.trim(), visible: visible.checked, page: pg, corner, date: new Date() }, suffix: '-signé' });
+  await save({ sign: { tsa, cert: res, reason: reason.value.trim(), location: loc.value.trim(), visible: visible.checked, page: pg, corner, date: new Date() }, suffix: lang === 'fr' ? '-signé' : '-signed' });
 }
 async function exportDialog() {
   const mode = h('select', { id: 'ex-mode' },
@@ -558,6 +560,7 @@ const CMDS = [
   { id: 'night', label: 'Lecture de nuit (pages inversées)', run: () => document.body.classList.toggle('night') },
   { id: 'theme', label: 'Basculer thème clair / sombre', run: toggleTheme },
   { id: 'fullscreen', label: 'Plein écran', run: () => { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen())?.catch?.(() => toast('Plein écran indisponible ici.')); } },
+  { id: 'lang', label: lang === 'fr' ? 'Language: English' : 'Langue : Français', run: () => setLang(lang === 'fr' ? 'en' : 'fr') },
   { id: 'shortcuts', label: 'Raccourcis clavier', key: '?', run: shortcutsDialog },
   { id: 'install', label: 'Installer sur le bureau…', run: () => installApp() },
   { id: 'more', label: 'Plus d\'actions', run: moreMenu, hidden: true },
@@ -568,7 +571,7 @@ const run = (id) => { const c = cmd(id); if (c) Promise.resolve(c.run()).catch((
 function moreMenu() {
   const m = $('#menu');
   if (!m.hidden) { m.hidden = true; return; }
-  const ids = ['certsign', '-', 'export', 'export-docx', 'export-xlsx', 'export-md', '-', 'ocr', 'compare', 'split', 'insert-files', '-', 'watermark', 'number', 'meta', '-', 'export-text', 'export-png', '-', 'read', 'night', 'theme', 'fullscreen', '-', 'install', 'shortcuts'];
+  const ids = ['certsign', '-', 'export', 'export-docx', 'export-xlsx', 'export-md', '-', 'ocr', 'compare', 'split', 'insert-files', '-', 'watermark', 'number', 'meta', '-', 'export-text', 'export-png', '-', 'read', 'night', 'theme', 'fullscreen', 'lang', '-', 'install', 'shortcuts'];
   m.replaceChildren(...ids.map((id) => id === '-' ? h('hr') : h('button', { onclick: () => { m.hidden = true; run(id); } }, cmd(id).label, cmd(id).key ? h('kbd', { text: cmd(id).key }) : null)));
   m.hidden = false;
   const r = $('#btn-more').getBoundingClientRect();
@@ -583,7 +586,7 @@ function palette() {
   const norm = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
   const draw = () => {
     const q = norm(input.value).split(/\s+/).filter(Boolean);
-    items = CMDS.filter((c) => !c.hidden && c.id !== 'palette' && q.every((w) => norm(c.label).includes(w)));
+    items = CMDS.filter((c) => !c.hidden && c.id !== 'palette' && q.every((w) => norm(tr(c.label)).includes(w)));
     idx = Math.min(idx, Math.max(0, items.length - 1));
     list.replaceChildren(...items.map((c, i) => h('button', { type: 'button', class: i === idx ? 'on' : '', onclick: () => { d.close(); run(c.id); } }, c.label, c.key ? h('kbd', { text: c.key }) : null)));
     if (!items.length) list.append(h('p', { class: 'empty', text: 'Aucune commande ne correspond.' }));
@@ -631,6 +634,7 @@ function updateZoom() {
 }
 
 function init() {
+  initI18n();
   for (const b of $$('[data-icon]')) b.prepend(icon(b.dataset.icon));
   for (const b of $$('[data-icon-only]')) b.append(icon(b.dataset.iconOnly));
   for (const b of $$('button[aria-label]:not([title])')) b.title = b.getAttribute('aria-label');
@@ -714,9 +718,9 @@ function init() {
 
   updateTools(); emit('history');
   busy('Préparation', async () => {
-    const r = await addSource(await makeSample(), 'Bienvenue dans Folio.pdf');
+    const r = await addSource(await makeSample(), tr('Bienvenue dans Folio.pdf'));
     S.pages = r.pages;
-    await adopt(r.src, 'Bienvenue dans Folio.pdf', true);
+    await adopt(r.src, tr('Bienvenue dans Folio.pdf'), true);
   });
 }
 init();
