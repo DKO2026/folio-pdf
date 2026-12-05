@@ -1,0 +1,189 @@
+// Export : assemblage du PDF final (pages, rotations, annotations, formulaires, caviardage)
+import { S, h, pdfjs, PDFLib, pageText, saveFile, baseName, toast, inHost } from './core.js';
+import { shapeCmds, toD, LH, NOTE, rotVec, imageBox } from './geom.js';
+
+const hex = (c) => { const n = parseInt(c.slice(1), 16); return PDFLib.rgb(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255); };
+const dataURLBytes = (u) => Uint8Array.from(atob(u.split(',')[1]), (c) => c.charCodeAt(0));
+
+async function rasterize(p, scale, redacts) {
+  const vp = p.proxy.getViewport({ scale });
+  const canvas = h('canvas'); canvas.width = Math.ceil(vp.width); canvas.height = Math.ceil(vp.height);
+  await p.proxy.render({ canvas, viewport: vp, annotationMode: pdfjs.AnnotationMode.ENABLE_STORAGE }).promise;
+  const ctx = canvas.getContext('2d'); ctx.fillStyle = '#000';
+  for (const r of redacts) ctx.fillRect(r.x * scale, r.y * scale, r.w * scale, r.h * scale);
+  return canvas;
+}
+const canvasBytes = (canvas, type, q) => new Promise((res) => canvas.toBlob(async (b) => res(new Uint8Array(await b.arrayBuffer())), type, q));
+
+/**
+ * opts.raster : aplatit chaque page en image (dpi, quality)
+ */
+export async function buildPdf(pages = S.pages, opts = {}) {
+  const { PDFDocument, degrees, StandardFonts, BlendMode, LineCapStyle, PDFHexString } = PDFLib;
+  const docs = new Map();
+  const srcDoc = async (id) => {
+    if (docs.has(id)) return docs.get(id);
+    const s = S.sources.get(id); let bytes = s.bytes, d = null;
+    try { if (s.pdf.annotationStorage.size > 0) bytes = await s.pdf.saveDocument(); } catch (e) { console.warn(e); }
+    try { d = await PDFDocument.load(bytes, { updateMetadata: false }); } catch (e) { console.warn('source non modifiable, pages aplaties', e); }
+    docs.set(id, d); return d;
+  };
+  const needsRaster = (p) => opts.raster || p.annots.some((a) => a.type === 'redact');
+  const rasterScale = (opts.dpi || 150) / 72;
+
+  const first = pages[0];
+  const single = pages.every((p) => p.src === first.src);
+  const inPlace = single && !pages.some(needsRaster) && pages.length === S.sources.get(first.src).pdf.numPages
+    && pages.every((p, i) => p.index === i) && (await srcDoc(first.src));
+
+  let out; const outPages = [];   // {page, P, R}
+  const vecMap = (p) => { const vp = p.proxy.getViewport({ scale: 1 }); return (x, y) => vp.convertToPdfPoint(x, y); };
+
+  if (inPlace) {
+    out = await srcDoc(first.src);
+    out.getPages().forEach((pg, i) => outPages.push({ page: pg, P: vecMap(pages[i]), R: pages[i].irot }));
+  } else {
+    out = await PDFDocument.create();
+    // copie groupée par source (ressources partagées conservées)
+    const copies = new Map();
+    for (const sid of new Set(pages.filter((p) => !needsRaster(p)).map((p) => p.src))) {
+      const d = await srcDoc(sid); if (!d) continue;
+      const idx = [...new Set(pages.filter((p) => p.src === sid && !needsRaster(p)).map((p) => p.index))];
+      const cp = await out.copyPages(d, idx);
+      idx.forEach((ix, k) => copies.set(sid + ':' + ix, cp[k]));
+    }
+    const used = new Set();
+    for (const p of pages) {
+      const key = p.src + ':' + p.index;
+      let pg = !needsRaster(p) && copies.get(key);
+      if (pg && used.has(key)) { const d = await srcDoc(p.src); [pg] = await out.copyPages(d, [p.index]); }
+      if (pg) { used.add(key); out.addPage(pg); outPages.push({ page: pg, P: vecMap(p), R: p.irot }); continue; }
+      // page aplatie en image : caviardage réel, source chiffrée ou export « image »
+      const redacts = p.annots.filter((a) => a.type === 'redact');
+      const canvas = await rasterize(p, redacts.length && !opts.raster ? Math.max(rasterScale, 2.2) : rasterScale, redacts);
+      const img = await out.embedJpg(await canvasBytes(canvas, 'image/jpeg', opts.quality || 0.9));
+      canvas.width = canvas.height = 0;
+      pg = out.addPage([p.w, p.h]);
+      pg.drawImage(img, { x: 0, y: 0, width: p.w, height: p.h });
+      outPages.push({ page: pg, P: (x, y) => [x, p.h - y], R: 0 });
+    }
+  }
+
+  const font = await out.embedFont(StandardFonts.Helvetica);
+  const safe = new Map();
+  const clean = (s) => [...s].map((ch) => {
+    if (!safe.has(ch)) { try { font.encodeText(ch); safe.set(ch, ch); } catch { safe.set(ch, '?'); } }
+    return safe.get(ch);
+  }).join('');
+  const images = new Map();
+  const embed = async (asset) => {
+    if (!images.has(asset)) {
+      const u = S.assets.get(asset), b = dataURLBytes(u);
+      images.set(asset, u.startsWith('data:image/jpeg') ? await out.embedJpg(b) : await out.embedPng(b));
+    }
+    return images.get(asset);
+  };
+
+  for (const [i, p] of pages.entries()) {
+    const { page, P, R } = outPages[i];
+    page.setRotation(degrees((R + p.rot) % 360));
+    const map = (x, y) => { const [px, py] = P(x, y); return [px, -py]; };
+    for (const a of p.annots) {
+      const op = a.opacity ?? 1;
+      const path = (o) => page.drawSvgPath(toD(shapeCmds(a), map), { x: 0, y: 0, ...o });
+      switch (a.type) {
+        case 'rect': case 'ellipse':
+          if (a.fill) path({ color: hex(a.color), opacity: 0.25 * op, borderColor: hex(a.color), borderWidth: a.width, borderOpacity: op });
+          else path({ borderColor: hex(a.color), borderWidth: a.width, borderOpacity: op });
+          break;
+        case 'line': case 'arrow': case 'ink':
+          path({ borderColor: hex(a.color), borderWidth: a.width, borderOpacity: op, borderLineCap: LineCapStyle.Round });
+          break;
+        case 'highlight':
+          path({ color: hex(a.color), opacity: 0.45 * op, blendMode: BlendMode.Multiply, borderWidth: 0 });
+          break;
+        case 'whiteout':
+          path({ color: PDFLib.rgb(1, 1, 1), borderWidth: 0 });
+          break;
+        case 'image': {
+          const { ang, iw, ih, cx, cy } = imageBox(a), [ox, oy] = rotVec(-iw / 2, ih / 2, ang);
+          const [x, y] = P(cx + ox, cy + oy);
+          page.drawImage(await embed(a.asset), { x, y, width: iw, height: ih, rotate: degrees(R + ang), opacity: op });
+          break;
+        }
+        case 'text': {
+          const th = ((a.angle || 0) * Math.PI) / 180;
+          a.text.split('\n').map(clean).forEach((line, k) => {
+            const d = a.size + k * a.size * LH;
+            const [x, y] = P(a.x + d * Math.sin(th), a.y + d * Math.cos(th));
+            if (line) page.drawText(line, { x, y, size: a.size, font, color: hex(a.color), opacity: op, rotate: degrees(R + (a.angle || 0)) });
+          });
+          break;
+        }
+        case 'note': {
+          const [x1, y1] = P(a.x, a.y + NOTE), [x2, y2] = P(a.x + NOTE, a.y);
+          const ref = out.context.register(out.context.obj({
+            Type: 'Annot', Subtype: 'Text', Name: 'Comment', F: 4,
+            Rect: [Math.min(x1, x2), Math.min(y1, y2), Math.max(x1, x2), Math.max(y1, y2)],
+            C: [1, 0.83, 0.23], Contents: PDFHexString.fromText(a.text), T: PDFHexString.fromText('Folio'),
+          }));
+          page.node.addAnnot(ref);
+          break;
+        }
+      }
+    }
+  }
+
+  if (S.meta && pages === S.pages) {
+    const m = S.meta;
+    if (m.title != null) out.setTitle(m.title);
+    if (m.author != null) out.setAuthor(m.author);
+    if (m.subject != null) out.setSubject(m.subject);
+    if (m.keywords != null) out.setKeywords(m.keywords.split(',').map((k) => k.trim()).filter(Boolean));
+  }
+  out.setProducer('Folio PDF'); out.setModificationDate(new Date());
+  return out.save();
+}
+
+export async function exportText() {
+  const parts = [];
+  for (const [i, p] of S.pages.entries()) {
+    const tc = await pageText(p);
+    let s = ''; for (const it of tc.items) if ('str' in it) s += it.str + (it.hasEOL ? '\n' : '');
+    parts.push(`──── Page ${i + 1} ────\n` + s.trim());
+  }
+  return saveFile(new Blob([parts.join('\n\n')], { type: 'text/plain' }), baseName() + '.txt');
+}
+
+export async function exportPng(p, n) {
+  const bytes = await buildPdf([p]);
+  const doc = await pdfjs.getDocument({ data: bytes }).promise;
+  const page = await doc.getPage(1), vp = page.getViewport({ scale: 2.5 });
+  const canvas = h('canvas'); canvas.width = vp.width; canvas.height = vp.height;
+  await page.render({ canvas, viewport: vp }).promise;
+  const blob = await new Promise((r) => canvas.toBlob(r, 'image/png'));
+  doc.loadingTask?.destroy();
+  return saveFile(blob, `${baseName()}-page-${n}.png`);
+}
+
+export async function printPdf() {
+  if (inHost) { toast('L\'impression n\'est pas disponible dans cette vue : enregistrez le PDF puis imprimez-le.'); return; }
+  const bytes = await buildPdf();
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+  document.getElementById('print-frame')?.remove();
+  const f = h('iframe', { id: 'print-frame', style: 'position:fixed;right:0;bottom:0;width:0;height:0;border:0', src: url });
+  f.onload = () => setTimeout(() => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch { window.open(url, '_blank'); } }, 300);
+  document.body.append(f);
+}
+
+// « 1-3, 5, 8-10 » → [[0,1,2],[4],[7,8,9]]
+export function parseRanges(str, n) {
+  const out = [];
+  for (const part of str.split(/[,;]+/).map((s) => s.trim()).filter(Boolean)) {
+    const m = part.match(/^(\d+)\s*(?:-\s*(\d+))?$/); if (!m) return null;
+    const a = +m[1], b = m[2] ? +m[2] : a;
+    if (a < 1 || b > n || a > b) return null;
+    out.push(Array.from({ length: b - a + 1 }, (_, k) => a - 1 + k));
+  }
+  return out.length ? out : null;
+}

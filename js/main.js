@@ -1,0 +1,645 @@
+// Folio — interface : commandes, barres d'outils, dialogues, ouverture des fichiers
+import { S, $, $$, h, on, emit, toast, busy, PDFLib, addSource, setPasswordPrompt, resetHistory, undo, redo, canUndo, canRedo,
+  pushUndo, uid, findAnnot, saveFile, baseName, pageText, fileToDataURL, normalizeImage, addAsset, inHost } from './core.js';
+import { initViewer, rebuild, scrollToPage, currentPage, setScale, fit, zoomBy, runSearch, stepSearch, search } from './viewer.js';
+import { initAnnots, setTool, deleteSelected, duplicateSelected, nudge, applyStyle, highlightSelection, redrawAll, select } from './annots.js';
+import { initSidebar, renderThumbs, targets, rotatePages, deletePages, duplicatePages, insertBlank, insertFiles, extractPages, loadFile } from './sidebar.js';
+import { buildPdf, exportText, exportPng, printPdf, parseRanges } from './exporter.js';
+import { textWidth, LH, d2b, dispSize } from './geom.js';
+import { convert, FORMATS } from './convert.js';
+
+// ---------- Icônes ----------
+const ICONS = {
+  open: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
+  save: 'M12 4v11m0 0l-4-4m4 4l4-4M5 20h14',
+  print: 'M7 9V4h10v5M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M7 14h10v6H7z',
+  undo: 'M9 5L4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3', redo: 'M15 5l5 5-5 5M20 10H10a5 5 0 0 0 0 10h3',
+  zoomin: 'M11 4a7 7 0 1 0 0 14a7 7 0 0 0 0-14M21 21l-5-5M8 11h6M11 8v6', zoomout: 'M11 4a7 7 0 1 0 0 14a7 7 0 0 0 0-14M21 21l-5-5M8 11h6',
+  search: 'M11 4a7 7 0 1 0 0 14a7 7 0 0 0 0-14M21 21l-5-5',
+  up: 'M6 15l6-6 6 6', down: 'M6 9l6 6 6-6',
+  cursor: 'M5 3l14 8-6 2-2 6z', highlight: 'M14 4l6 6-9 9H7l-2 2H3l3-4v-3zM11 7l6 6', area: 'M4 9h16v6H4zM7 5h.01M12 5h.01M17 5h.01M7 19h.01M12 19h.01M17 19h.01',
+  text: 'M5 7V4h14v3M12 4v16M9 20h6', pen: 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4',
+  rect: 'M4 6h16v12H4z', ellipse: 'M12 5a9 7 0 1 0 0 14a9 7 0 0 0 0-14', line: 'M5 19L19 5', arrow: 'M5 19L19 5M10 5h9v9',
+  note: 'M5 4h14v11l-5 5H5zM14 20v-5h5', eraser: 'M4 16l9-9 6 6-6 6H8zM10 10l6 6M3 20h18', redact: 'M3 8h18v8H3zM3 12h18',
+  sign: 'M3 16c3-6 5-9 7-9s0 8 2 8 3-4 5-4 2 2 4 2M3 20h18', stamp: 'M9 4h6v5l2 4H7l2-4zM5 13h14v4H5zM5 20h14',
+  image: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4', grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+  more: 'M5 12h.01M12 12h.01M19 12h.01', command: 'M4 7h16M4 12h10M4 17h13',
+  rotl: 'M4 4v6h6M4.6 10A8 8 0 1 1 6 17', rotr: 'M20 4v6h-6M19.4 10A8 8 0 1 0 18 17',
+  trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6', copy: 'M8 8h12v12H8zM16 8V4H4v12h4',
+  plus: 'M12 5v14M5 12h14', extract: 'M12 14V3m0 0L8 7m4-4l4 4M5 13v7h14v-7', blank: 'M7 3h7l5 5v13H7zM14 3v5h5',
+};
+const icon = (name) => {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('fill', 'none'); s.setAttribute('stroke', 'currentColor');
+  s.setAttribute('stroke-width', name === 'more' ? 3 : 1.7); s.setAttribute('stroke-linecap', 'round'); s.setAttribute('stroke-linejoin', 'round'); s.setAttribute('aria-hidden', 'true');
+  const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', ICONS[name] || ''); s.append(p);
+  return s;
+};
+
+// ---------- Dialogues ----------
+function dialog({ title, body, ok = 'Valider', cancel = 'Annuler', onOk, extra, id }) {
+  return new Promise((resolve) => {
+    let result = null;
+    const okBtn = h('button', { class: 'primary', type: 'submit', text: ok });
+    const d = h('dialog', { id }, h('form', { method: 'dialog' },
+      title ? h('h2', { text: title }) : null,
+      h('div', { class: 'dbody' }, body),
+      h('div', { class: 'dfoot' },
+        cancel ? h('button', { type: 'button', class: 'ghost', text: cancel, onclick: () => d.close() }) : null,
+        extra ? h('button', { type: 'button', class: 'ghost', text: extra.label, onclick: () => { result = extra.value; d.close(); } }) : null,
+        ok ? okBtn : null)));
+    d.querySelector('form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const r = onOk ? await onOk() : true;
+      if (r === false) return;
+      result = r ?? true; d.close();
+    });
+    d.addEventListener('close', () => { d.remove(); resolve(result); });
+    d.addEventListener('keydown', (e) => e.stopPropagation());
+    document.body.append(d); d.showModal();
+  });
+}
+const field = (label, input) => h('label', { class: 'field' }, label, input);
+const confirmBox = (title, text, ok, extra) => dialog({ title, body: h('p', { text }), ok, extra });
+
+setPasswordPrompt((name, wrong) => {
+  const inp = h('input', { type: 'password', id: 'pw-input', autocomplete: 'off' });
+  return dialog({
+    title: 'Document protégé',
+    body: [h('p', { text: wrong ? 'Mot de passe incorrect. Réessayez.' : `« ${name} » est protégé par un mot de passe.` }), field('Mot de passe', inp)],
+    ok: 'Ouvrir', onOk: () => inp.value || false,
+  });
+});
+
+// ---------- Ouverture ----------
+async function openDocument(files) {
+  await busy('Ouverture', async () => {
+    const loaded = [];
+    for (const f of files) { const r = await loadFile(f); if (r) loaded.push(r); }
+    if (!loaded.length) return;
+    for (const s of S.sources.values()) if (!loaded.some((l) => l.src === s)) { try { s.pdf.loadingTask.destroy(); } catch {} }
+    S.sources = new Map(loaded.map((l) => [l.src.id, l.src]));
+    S.reg = new Map(); S.pages = loaded.flatMap((l) => l.pages); for (const p of S.pages) S.reg.set(p.id, p);
+    await adopt(loaded[0].src, files[0].name.replace(/\.[^.]+$/, '') + '.pdf', false);
+  });
+}
+async function adopt(src, name, sample) {
+  S.primary = src.id; S.name = name; S.sample = sample; S.sel = null; S.selPages.clear(); S.meta = null;
+  try {
+    const { info } = await src.pdf.getMetadata();
+    S.meta = { title: info?.Title ?? '', author: info?.Author ?? '', subject: info?.Subject ?? '', keywords: info?.Keywords ?? '', _orig: true };
+  } catch {}
+  resetHistory();
+  S.zoomMode = 'fit-width';
+  $('#viewer').scrollTop = 0;
+  $('#docname').value = S.name; $('#sample-chip').hidden = !sample;
+  rebuild(false); renderThumbs(); emit('doc'); emit('annots-edited'); emit('page', 0);
+}
+async function requestOpen(files) {
+  files = [...files]; if (!files.length) return;
+  if (S.sample || !S.pages.length || !S.dirty) return openDocument(files);
+  const r = await confirmBox('Ouvrir un autre document ?', 'Le document en cours contient des modifications non enregistrées.', 'Ouvrir à la place', { label: 'Ajouter à la fin', value: 'append' });
+  if (r === 'append') return insertFiles(files, S.pages.length);
+  if (r) return openDocument(files);
+}
+
+async function makeSample() {
+  const { PDFDocument, StandardFonts, rgb } = PDFLib;
+  const doc = await PDFDocument.create();
+  const reg = await doc.embedFont(StandardFonts.Helvetica), bold = await doc.embedFont(StandardFonts.HelveticaBold), it = await doc.embedFont(StandardFonts.TimesRomanItalic);
+  const ink = rgb(0.09, 0.13, 0.11), grey = rgb(0.36, 0.42, 0.39), green = rgb(0.06, 0.42, 0.31);
+  const W = 595.28, H = 841.89, M = 64;
+  const mk = (title, kicker) => {
+    const p = doc.addPage([W, H]);
+    p.drawText(kicker, { x: M, y: H - 70, size: 9, font: bold, color: green });
+    p.drawText(title, { x: M, y: H - 112, size: 34, font: it, color: ink });
+    p.drawLine({ start: { x: M, y: H - 128 }, end: { x: W - M, y: H - 128 }, thickness: 0.8, color: grey });
+    return p;
+  };
+  const para = (p, y, lines, o = {}) => { for (const l of lines) { p.drawText(l, { x: o.x ?? M, y, size: o.size ?? 11.5, font: o.font ?? reg, color: o.color ?? ink }); y -= o.lh ?? 18; } return y; };
+
+  let p = mk('Bienvenue dans Folio', 'DOCUMENT D\'EXEMPLE  ·  1 / 3');
+  let y = para(p, H - 164, [
+    'Ce document sert de terrain d\'essai. Rien de ce que vous ouvrez ici ne quitte votre',
+    'appareil : la lecture, l\'annotation et l\'export se font entièrement dans votre navigateur.']);
+  y = para(p, y - 16, ['À essayer tout de suite'], { font: bold, size: 14 });
+  const items = [
+    ['Surligner', 'choisissez « Surligner » puis sélectionnez cette phrase à la souris.'],
+    ['Annoter', 'ajoutez du texte, une note, une flèche ou un dessin libre où vous voulez.'],
+    ['Signer', 'dessinez votre signature une fois, elle reste disponible pour la suite.'],
+    ['Organiser', 'réordonnez, pivotez, dupliquez, supprimez ou extrayez des pages.'],
+    ['Fusionner', 'déposez d\'autres PDF ou des images dans la colonne des pages.'],
+    ['Caviarder', 'le contenu masqué est réellement supprimé du fichier enregistré.'],
+    ['Rechercher', 'Ctrl + F pour chercher, Ctrl + K pour toutes les commandes.'],
+  ];
+  y -= 6;
+  for (const [a, b] of items) {
+    p.drawRectangle({ x: M, y: y - 3, width: 5, height: 12, color: rgb(1, 0.88, 0.3) });
+    p.drawText(a, { x: M + 14, y, size: 11.5, font: bold, color: ink });
+    p.drawText(b, { x: M + 92, y, size: 11.5, font: reg, color: ink });
+    y -= 24;
+  }
+  para(p, y - 14, ['Pour travailler sur vos propres fichiers, cliquez sur « Ouvrir » ou déposez un PDF', 'n\'importe où dans la fenêtre.'], { color: grey });
+
+  p = mk('Formulaire d\'essai', 'DOCUMENT D\'EXEMPLE  ·  2 / 3');
+  para(p, H - 164, ['Les champs ci-dessous sont de vrais champs PDF : cliquez dedans pour les remplir.', 'Les valeurs saisies sont conservées dans le fichier enregistré.']);
+  const form = doc.getForm();
+  const tf = (name, label, yy, w = 300) => {
+    p.drawText(label, { x: M, y: yy + 7, size: 11, font: bold, color: ink });
+    const f = form.createTextField(name); f.addToPage(p, { x: M + 130, y: yy, width: w, height: 24, borderWidth: 0.8, borderColor: grey, font: reg }); f.setFontSize(11);
+  };
+  tf('nom', 'Nom et prénom', H - 250); tf('societe', 'Société', H - 290); tf('date', 'Date', H - 330, 120);
+  const cb = form.createCheckBox('accord'); cb.addToPage(p, { x: M, y: H - 380, width: 14, height: 14, borderWidth: 0.8, borderColor: grey });
+  p.drawText('J\'ai lu et j\'accepte les conditions décrites dans ce document.', { x: M + 24, y: H - 377, size: 11, font: reg, color: ink });
+  p.drawText('Signature', { x: M, y: H - 470, size: 11, font: bold, color: ink });
+  p.drawLine({ start: { x: M + 130, y: H - 474 }, end: { x: M + 430, y: H - 474 }, thickness: 0.8, color: grey });
+  para(p, H - 500, ['Utilisez l\'outil « Signer » puis cliquez au-dessus de la ligne.'], { color: grey, x: M + 130, size: 10 });
+
+  p = mk('Données à caviarder', 'DOCUMENT D\'EXEMPLE  ·  3 / 3');
+  y = para(p, H - 164, [
+    'Cette page contient des informations fictives. Tracez un rectangle « Caviarder » sur les',
+    'lignes sensibles, enregistrez, puis rouvrez le fichier : le texte masqué a disparu,',
+    'il ne peut plus être ni copié ni retrouvé par une recherche.']);
+  y = para(p, y - 18, ['Titulaire du compte : Camille Martin', 'IBAN : FR76 3000 4000 0312 3456 7890 143', 'Téléphone : 06 12 34 56 78', 'Adresse : 14 rue des Tanneurs, 69005 Lyon'], { font: bold, lh: 22 });
+  para(p, y - 18, [
+    'À l\'inverse, l\'outil « Correcteur » pose un simple cache blanc : pratique pour masquer une',
+    'mention avant d\'écrire par-dessus, mais le contenu d\'origine reste dans le fichier.'], { color: grey });
+  doc.setTitle('Bienvenue dans Folio'); doc.setAuthor('Folio PDF');
+  return doc.save();
+}
+
+// ---------- Images à placer : signature, tampon, image ----------
+async function placeImage(dataURL, width) {
+  const n = await normalizeImage(dataURL);
+  const w = Math.min(width, n.w), hh = w * (n.h / n.w);
+  setTool('place', { asset: addAsset(n.dataURL), w, h: hh });
+  toast('Cliquez sur la page à l\'endroit voulu.');
+}
+
+function trimCanvas(c) {
+  const ctx = c.getContext('2d'), { width: w, height: hh } = c, d = ctx.getImageData(0, 0, w, hh).data;
+  let x0 = w, y0 = hh, x1 = -1, y1 = -1;
+  for (let y = 0; y < hh; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 8) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 < 0) return null;
+  const pad = 6; x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(w - 1, x1 + pad); y1 = Math.min(hh - 1, y1 + pad);
+  const o = h('canvas'); o.width = x1 - x0 + 1; o.height = y1 - y0 + 1;
+  o.getContext('2d').drawImage(c, x0, y0, o.width, o.height, 0, 0, o.width, o.height);
+  return o.toDataURL('image/png');
+}
+
+const SIG_KEY = 'folio.signatures';
+const loadSigs = () => { try { return JSON.parse(localStorage.getItem(SIG_KEY)) || []; } catch { return []; } };
+const storeSigs = (l) => { try { localStorage.setItem(SIG_KEY, JSON.stringify(l.slice(0, 6))); } catch {} };
+
+async function signDialog() {
+  let mode = 'draw', imported = null, drawn = false;
+  const pad = h('canvas', { id: 'sigpad', width: 920, height: 340 });
+  const ctx = pad.getContext('2d'); ctx.lineWidth = 4.2; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#14213d';
+  let last = null;
+  const pos = (e) => { const r = pad.getBoundingClientRect(); return [(e.clientX - r.left) * pad.width / r.width, (e.clientY - r.top) * pad.height / r.height]; };
+  pad.addEventListener('pointerdown', (e) => { pad.setPointerCapture(e.pointerId); last = pos(e); drawn = true; ctx.beginPath(); ctx.arc(last[0], last[1], 1.6, 0, 7); ctx.fillStyle = ctx.strokeStyle; ctx.fill(); });
+  pad.addEventListener('pointermove', (e) => { if (!last) return; const p = pos(e), m = [(last[0] + p[0]) / 2, (last[1] + p[1]) / 2]; ctx.beginPath(); ctx.moveTo(...(pad._m || last)); ctx.quadraticCurveTo(last[0], last[1], m[0], m[1]); ctx.stroke(); pad._m = m; last = p; });
+  const end = () => { last = null; pad._m = null; };
+  pad.addEventListener('pointerup', end); pad.addEventListener('pointercancel', end);
+  const typed = h('input', { type: 'text', id: 'sig-typed', placeholder: 'Votre nom', style: 'font: italic 30px "Brush Script MT", "Segoe Script", "Snell Roundhand", cursive; height: 60px' });
+  const fileIn = h('input', { type: 'file', id: 'sig-file', accept: 'image/*' });
+  fileIn.addEventListener('change', async () => { if (fileIn.files[0]) imported = await fileToDataURL(fileIn.files[0]); });
+  const color = h('select', { id: 'sig-color' }, h('option', { value: '#14213d', text: 'Bleu nuit' }), h('option', { value: '#000000', text: 'Noir' }), h('option', { value: '#1c4fd8', text: 'Bleu' }));
+  color.addEventListener('change', () => { ctx.strokeStyle = color.value; });
+  const panes = {
+    draw: h('div', null, pad, h('div', { class: 'row', style: 'margin-top:8px' }, field('Encre', color), h('button', { type: 'button', class: 'ghost', text: 'Effacer', onclick: () => { ctx.clearRect(0, 0, pad.width, pad.height); drawn = false; } }))),
+    type: h('div', { hidden: true }, field('Signature saisie au clavier', typed)),
+    file: h('div', { hidden: true }, field('Image de votre signature (PNG à fond transparent de préférence)', fileIn)),
+  };
+  const seg = h('div', { class: 'seg' }, [['draw', 'Dessiner'], ['type', 'Saisir'], ['file', 'Importer']].map(([k, l]) => h('button', { type: 'button', class: k === 'draw' ? 'on' : '', text: l, onclick: (e) => {
+    mode = k; for (const [n, el] of Object.entries(panes)) el.hidden = n !== k; $$('button', seg).forEach((b) => b.classList.toggle('on', b === e.currentTarget));
+  } })));
+  const savedBox = h('div', { class: 'saved' });
+  let picked = null, dlg;
+  const renderSaved = () => savedBox.replaceChildren(...loadSigs().map((u, i) => h('div', { class: 'item', title: 'Utiliser cette signature', onclick: () => { picked = u; $('dialog[open]')?.close(); } },
+    h('img', { src: u, alt: 'Signature enregistrée' }), h('button', { type: 'button', class: 'x', text: '×', 'aria-label': 'Supprimer', onclick: (e) => { e.stopPropagation(); const l = loadSigs(); l.splice(i, 1); storeSigs(l); renderSaved(); } }))));
+  renderSaved();
+  const keep = h('input', { type: 'checkbox', id: 'sig-keep', checked: true });
+  const res = await dialog({
+    title: 'Signer le document', ok: 'Placer la signature',
+    body: [loadSigs().length ? h('div', null, h('p', { text: 'Signatures enregistrées sur cet appareil' }), savedBox) : null, seg, panes.draw, panes.type, panes.file,
+      h('label', { class: 'pg' }, keep, h('span', { text: 'Conserver cette signature sur cet appareil' }))],
+    onOk: () => {
+      let url = null;
+      if (mode === 'draw') url = drawn ? trimCanvas(pad) : null;
+      else if (mode === 'type' && typed.value.trim()) {
+        const c = h('canvas'); c.width = 1200; c.height = 300; const x = c.getContext('2d');
+        x.font = 'italic 150px "Brush Script MT", "Segoe Script", "Snell Roundhand", cursive'; x.fillStyle = '#14213d'; x.textBaseline = 'middle'; x.fillText(typed.value.trim(), 20, 150, 1160);
+        url = trimCanvas(c);
+      } else if (mode === 'file') url = imported;
+      if (!url) { toast('Tracez, saisissez ou importez d\'abord une signature.'); return false; }
+      if (keep.checked) storeSigs([url, ...loadSigs().filter((u) => u !== url)]);
+      return url;
+    },
+  });
+  const url = picked || (typeof res === 'string' ? res : null);
+  if (url) placeImage(url, 170);
+}
+
+function stampImage(text, color, sub) {
+  const c = h('canvas'), x = c.getContext('2d'), fs = 64;
+  x.font = `800 ${fs}px "Hanken Grotesk", Arial, sans-serif`;
+  const tw = x.measureText(text).width; c.width = Math.ceil(tw + 90); c.height = sub ? 170 : 124;
+  x.strokeStyle = x.fillStyle = color; x.lineWidth = 7;
+  x.beginPath(); x.roundRect(6, 6, c.width - 12, c.height - 12, 16); x.stroke();
+  x.lineWidth = 2; x.beginPath(); x.roundRect(17, 17, c.width - 34, c.height - 34, 9); x.stroke();
+  x.font = `800 ${fs}px "Hanken Grotesk", Arial, sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText(text, c.width / 2, sub ? 68 : c.height / 2 + 3);
+  if (sub) { x.font = '600 30px "JetBrains Mono", monospace'; x.fillText(sub, c.width / 2, 126); }
+  return c.toDataURL('image/png');
+}
+async function stampDialog() {
+  const today = new Date().toLocaleDateString('fr-FR');
+  const presets = [['APPROUVÉ', '#2b8a3e'], ['REFUSÉ', '#c92a2a'], ['BROUILLON', '#5c677d'], ['CONFIDENTIEL', '#c92a2a'], ['PAYÉ', '#1864ab'], ['COPIE', '#5c677d'], ['URGENT', '#d9480f'], ['REÇU', '#1864ab', today], ['VALIDÉ', '#2b8a3e', today]];
+  let chosen = null;
+  const custom = h('input', { type: 'text', id: 'stamp-text', placeholder: 'Texte libre, par exemple « À RÉVISER »', maxlength: '28' });
+  const col = h('select', { id: 'stamp-color' }, [['#c92a2a', 'Rouge'], ['#2b8a3e', 'Vert'], ['#1864ab', 'Bleu'], ['#5c677d', 'Gris'], ['#17201c', 'Noir']].map(([v, t]) => h('option', { value: v, text: t })));
+  const res = await dialog({
+    title: 'Apposer un tampon', ok: 'Créer ce tampon',
+    body: [h('div', { class: 'stamps' }, presets.map(([t, c, s]) => { const u = stampImage(t, c, s); return h('button', { type: 'button', onclick: () => { chosen = u; $('dialog[open]')?.close(); } }, h('img', { src: u, alt: t + (s ? ' ' + s : '') })); })),
+      h('div', { class: 'row' }, field('Tampon personnalisé', custom), field('Couleur', col))],
+    onOk: () => (custom.value.trim() ? stampImage(custom.value.trim().toUpperCase(), col.value) : (toast('Choisissez un modèle ou saisissez un texte.'), false)),
+  });
+  const u = chosen || (typeof res === 'string' ? res : null);
+  if (u) placeImage(u, 150);
+}
+
+// ---------- Filigrane, numérotation, propriétés, export ----------
+function addTextToPages(pages, make) {
+  pushUndo();
+  pages.forEach((p, i) => { const a = make(p, i); if (a) p.annots.push({ id: uid(), type: 'text', opacity: 1, ...a }); });
+  redrawAll(); emit('annots-edited');
+}
+const scopeSelect = (id) => h('select', { id }, h('option', { value: 'all', text: 'Toutes les pages' }), h('option', { value: 'sel', text: 'Pages sélectionnées (ou page courante)' }));
+const scopePages = (v) => (v === 'sel' ? targets() : S.pages);
+
+async function watermarkDialog() {
+  const text = h('input', { type: 'text', id: 'wm-text', value: 'CONFIDENTIEL' }), size = h('input', { type: 'number', id: 'wm-size', value: '64', min: '8', max: '200' });
+  const angle = h('input', { type: 'number', id: 'wm-angle', value: '45', min: '-90', max: '90' }), op = h('input', { type: 'range', id: 'wm-op', min: '0.05', max: '1', step: '0.05', value: '0.18' });
+  const color = h('input', { type: 'color', id: 'wm-color', value: '#c92a2a', style: 'height:34px;padding:2px' }), scope = scopeSelect('wm-scope');
+  const ok = await dialog({ title: 'Ajouter un filigrane', ok: 'Ajouter',
+    body: [field('Texte', text), h('div', { class: 'row' }, field('Taille', size), field('Angle (°)', angle), field('Couleur', color)), field('Opacité', op), field('Appliquer à', scope),
+      h('p', { text: 'Le filigrane reste modifiable : sélectionnez-le sur une page pour le déplacer ou le supprimer.' })] });
+  if (!ok || !text.value.trim()) return;
+  const s = +size.value || 64, t = text.value.trim();
+  addTextToPages(scopePages(scope.value), (p) => {
+    const tw = textWidth(t, s), hh = s * LH, deg = (+angle.value || 0) + p.rot, th = (deg * Math.PI) / 180;
+    return { text: t, size: s, color: color.value, opacity: +op.value, angle: deg,
+      x: p.w / 2 - (tw / 2 * Math.cos(th) + hh / 2 * Math.sin(th)), y: p.h / 2 - (-tw / 2 * Math.sin(th) + hh / 2 * Math.cos(th)) };
+  });
+  toast('Filigrane ajouté', 'ok');
+}
+async function numberDialog() {
+  const fmt = h('select', { id: 'num-fmt' }, [['n', '1'], ['n/N', '1 / 12'], ['page', 'Page 1 sur 12']].map(([v, t]) => h('option', { value: v, text: t })));
+  const pos = h('select', { id: 'num-pos' }, [['bc', 'En bas, au centre'], ['br', 'En bas, à droite'], ['tr', 'En haut, à droite']].map(([v, t]) => h('option', { value: v, text: t })));
+  const start = h('input', { type: 'number', id: 'num-start', value: '1', min: '0' }), size = h('input', { type: 'number', id: 'num-size', value: '10', min: '6', max: '36' });
+  const ok = await dialog({ title: 'Numéroter les pages', ok: 'Numéroter', body: [h('div', { class: 'row' }, field('Format', fmt), field('Position', pos)), h('div', { class: 'row' }, field('Premier numéro', start), field('Taille', size))] });
+  if (!ok) return;
+  const N = S.pages.length + (+start.value || 1) - 1, s = +size.value || 10;
+  addTextToPages(S.pages, (p, i) => {
+    const n = i + (+start.value || 1), t = fmt.value === 'n' ? String(n) : fmt.value === 'n/N' ? `${n} / ${N}` : `Page ${n} sur ${N}`, tw = textWidth(t, s);
+    const [dw, dh] = dispSize(p), [x, y] = d2b(p, pos.value === 'bc' ? (dw - tw) / 2 : dw - tw - 36, pos.value === 'tr' ? 24 : dh - 30 - s);
+    return { text: t, size: s, color: '#333333', x, y, angle: p.rot };
+  });
+  toast('Pages numérotées', 'ok');
+}
+async function metaDialog() {
+  const m = S.meta || {}, mk = (id, v) => h('input', { type: 'text', id, value: v || '' });
+  const t = mk('m-title', m.title), a = mk('m-author', m.author), s = mk('m-subject', m.subject), k = mk('m-keys', m.keywords);
+  const ok = await dialog({ title: 'Propriétés du document', ok: 'Appliquer', body: [field('Titre', t), field('Auteur', a), field('Sujet', s), field('Mots-clés (séparés par des virgules)', k),
+    h('p', { text: `${S.pages.length} page${S.pages.length > 1 ? 's' : ''} · ${S.sources.size} fichier${S.sources.size > 1 ? 's' : ''} source` })] });
+  if (ok) { S.meta = { title: t.value, author: a.value, subject: s.value, keywords: k.value }; S.dirty = true; toast('Propriétés mises à jour', 'ok'); }
+}
+
+const pdfName = () => (S.name.trim() || 'document').replace(/\.pdf$/i, '') + '.pdf';
+async function save(opts) {
+  await busy('Préparation du PDF', async () => {
+    const hasRedact = S.pages.some((p) => p.annots.some((a) => a.type === 'redact'));
+    const bytes = await buildPdf(S.pages, opts);
+    const okSave = await saveFile(new Blob([bytes], { type: 'application/pdf' }), pdfName());
+    if (okSave) { S.dirty = false; if (hasRedact) toast('Les zones caviardées ont été supprimées du fichier (pages concernées converties en image).', 'ok'); }
+  });
+}
+async function convertTo(format) {
+  await busy('Conversion en ' + FORMATS[format], async () => {
+    if ((await convert(format)) === false) toast('Ce document ne contient pas de texte à convertir (pages scannées ?). Folio ne fait pas de reconnaissance de caractères.', 'error');
+  });
+}
+async function exportDialog() {
+  const mode = h('select', { id: 'ex-mode' },
+    h('option', { value: 'std', text: 'PDF standard : texte sélectionnable, formulaires conservés' }),
+    h('option', { value: 'img', text: 'PDF aplati en images : rien n\'est modifiable ni copiable' }),
+    h('option', { value: 'docx', text: 'Word (.docx) : titres, paragraphes, listes et tableaux' }),
+    h('option', { value: 'xlsx', text: 'Excel (.xlsx) : une feuille par page, tableaux en colonnes' }),
+    h('option', { value: 'md', text: 'Markdown (.md) : texte structuré' }),
+    h('option', { value: 'txt', text: 'Texte brut (.txt)' }));
+  const dpi = h('select', { id: 'ex-dpi' }, [['100', '100 ppp, fichier léger'], ['150', '150 ppp, équilibré'], ['220', '220 ppp, impression']].map(([v, t]) => h('option', { value: v, text: t, selected: v === '150' })));
+  const dpiF = field('Résolution des pages aplaties', dpi); dpiF.hidden = true;
+  const note = h('p', { hidden: true, text: 'La conversion reprend le texte du PDF et reconstruit sa structure d\'après la position des lignes. Les images, les polices et la mise en page exacte ne sont pas reprises ; les pages scannées et les mises en page sur plusieurs colonnes donnent un résultat approximatif.' });
+  mode.addEventListener('change', () => { dpiF.hidden = mode.value !== 'img'; note.hidden = !(mode.value in FORMATS); });
+  const ok = await dialog({ title: 'Exporter le document', ok: 'Exporter', body: [field('Format', mode), dpiF, note] });
+  if (!ok) return;
+  if (mode.value in FORMATS) convertTo(mode.value);
+  else if (mode.value === 'txt') busy('Extraction du texte', exportText);
+  else save(mode.value === 'img' ? { raster: true, dpi: +dpi.value, quality: 0.82 } : {});
+}
+async function splitDialog() {
+  const n = S.pages.length;
+  const ranges = h('input', { type: 'text', id: 'sp-ranges', placeholder: `par exemple : 1-${Math.max(1, Math.ceil(n / 2))}, ${Math.min(n, Math.ceil(n / 2) + 1)}-${n}` });
+  const every = h('input', { type: 'number', id: 'sp-every', min: '1', max: String(n), placeholder: 'par exemple : 1' });
+  const res = await dialog({ title: 'Diviser le document', ok: 'Diviser',
+    body: [h('p', { text: `Le document compte ${n} page${n > 1 ? 's' : ''}. Chaque partie devient un fichier PDF distinct.` }), field('Plages de pages', ranges), field('ou un fichier toutes les N pages', every)],
+    onOk: () => {
+      let parts = null;
+      if (ranges.value.trim()) parts = parseRanges(ranges.value, n);
+      else if (+every.value >= 1) { parts = []; for (let i = 0; i < n; i += +every.value) parts.push(Array.from({ length: Math.min(+every.value, n - i) }, (_, k) => i + k)); }
+      if (!parts) { toast(`Indiquez des plages valides entre 1 et ${n}, par exemple « 1-3, 5 ».`, 'error'); return false; }
+      return parts;
+    } });
+  if (!Array.isArray(res)) return;
+  await busy('Division du document', async () => {
+    for (const part of res) {
+      const label = part.length === 1 ? `page-${part[0] + 1}` : `pages-${part[0] + 1}-${part[part.length - 1] + 1}`;
+      const okSave = await saveFile(new Blob([await buildPdf(part.map((i) => S.pages[i]))], { type: 'application/pdf' }), `${baseName()}-${label}.pdf`);
+      if (!okSave) break;
+      await new Promise((r) => setTimeout(r, 350));
+    }
+  });
+}
+
+let speaking = false;
+async function readAloud() {
+  if (!('speechSynthesis' in window)) { toast('La lecture à voix haute n\'est pas disponible dans ce navigateur.'); return; }
+  if (speaking) { speechSynthesis.cancel(); speaking = false; toast('Lecture arrêtée'); return; }
+  const tc = await pageText(S.pages[currentPage()]);
+  const text = tc.items.map((i) => ('str' in i ? i.str + (i.hasEOL ? '\n' : '') : '')).join('').trim();
+  if (!text) { toast('Cette page ne contient pas de texte lisible (document scanné ?).'); return; }
+  const u = new SpeechSynthesisUtterance(text); u.lang = document.documentElement.lang || 'fr-FR'; u.onend = u.onerror = () => { speaking = false; };
+  speaking = true; speechSynthesis.speak(u); toast('Lecture de la page en cours. Relancez la commande pour arrêter.');
+}
+function toggleTheme() {
+  const r = document.documentElement, dark = r.dataset.theme ? r.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+  r.dataset.theme = dark ? 'light' : 'dark';
+}
+function shortcutsDialog() {
+  const rows = CMDS.filter((c) => c.key).map((c) => [h('kbd', { text: c.key }), h('span', { text: c.label })]).flat();
+  dialog({ title: 'Raccourcis clavier', ok: 'Fermer', cancel: null, body: h('div', { class: 'keys' }, rows) });
+}
+
+// ---------- Commandes ----------
+const tool = (t) => () => setTool(S.tool === t && t !== 'select' ? 'select' : t);
+const CMDS = [
+  { id: 'open', label: 'Ouvrir un fichier…', key: 'Ctrl+O', run: () => $('#file-open').click() },
+  { id: 'save', label: 'Enregistrer le PDF', key: 'Ctrl+S', run: () => save() },
+  { id: 'export', label: 'Exporter… (PDF, Word, Excel, Markdown)', run: exportDialog },
+  { id: 'export-docx', label: 'Exporter en Word (.docx)', run: () => convertTo('docx') },
+  { id: 'export-xlsx', label: 'Exporter en Excel (.xlsx)', run: () => convertTo('xlsx') },
+  { id: 'export-md', label: 'Exporter en Markdown (.md)', run: () => convertTo('md') },
+  { id: 'print', label: 'Imprimer', key: 'Ctrl+P', run: () => busy('Préparation de l\'impression', printPdf) },
+  { id: 'undo', label: 'Annuler', key: 'Ctrl+Z', run: undo }, { id: 'redo', label: 'Rétablir', key: 'Ctrl+Y', run: redo },
+  { id: 'search-focus', label: 'Rechercher dans le document', key: 'Ctrl+F', run: () => { $('#search').focus(); $('#search').select(); } },
+  { id: 'search-next', label: 'Résultat suivant', run: () => stepSearch(1) }, { id: 'search-prev', label: 'Résultat précédent', run: () => stepSearch(-1) },
+  { id: 'palette', label: 'Palette de commandes', key: 'Ctrl+K', run: palette },
+  { id: 'prev', label: 'Page précédente', run: () => scrollToPage(currentPage() - 1) }, { id: 'next', label: 'Page suivante', run: () => scrollToPage(currentPage() + 1) },
+  { id: 'zoomin', label: 'Zoom avant', key: '+', run: () => zoomBy(1.2) }, { id: 'zoomout', label: 'Zoom arrière', key: '-', run: () => zoomBy(1 / 1.2) },
+  { id: 'fit-width', label: 'Ajuster à la largeur', run: () => fit('fit-width') }, { id: 'fit-page', label: 'Afficher la page entière', run: () => fit('fit-page') },
+  { id: 't-select', label: 'Outil : sélection', key: 'V', run: tool('select') }, { id: 't-highlight', label: 'Outil : surligner le texte', key: 'H', run: () => { if (!highlightSelection()) tool('highlight')(); } },
+  { id: 't-area', label: 'Outil : surligner une zone', run: tool('area') },
+  { id: 't-text', label: 'Outil : texte', key: 'T', run: tool('text') }, { id: 't-note', label: 'Outil : note', key: 'N', run: tool('note') },
+  { id: 't-ink', label: 'Outil : dessin libre', key: 'D', run: tool('ink') }, { id: 't-rect', label: 'Outil : rectangle', key: 'R', run: tool('rect') },
+  { id: 't-ellipse', label: 'Outil : ellipse', key: 'O', run: tool('ellipse') }, { id: 't-line', label: 'Outil : ligne', key: 'L', run: tool('line') },
+  { id: 't-arrow', label: 'Outil : flèche', key: 'A', run: tool('arrow') }, { id: 't-whiteout', label: 'Outil : correcteur blanc', run: tool('whiteout') },
+  { id: 't-redact', label: 'Outil : caviarder', run: tool('redact') },
+  { id: 'sign', label: 'Signer…', run: signDialog }, { id: 'stamp', label: 'Apposer un tampon…', run: stampDialog },
+  { id: 'image', label: 'Insérer une image…', run: () => $('#file-image').click() },
+  { id: 'delete', label: 'Supprimer l\'annotation sélectionnée', key: 'Suppr', run: deleteSelected },
+  { id: 'dup-annot', label: 'Dupliquer l\'annotation sélectionnée', key: 'Ctrl+D', run: duplicateSelected },
+  { id: 'organize', label: 'Organiser les pages', key: 'G', run: () => { document.body.classList.toggle('organize'); setTool('select'); emit('mode'); } },
+  { id: 'rotate-left', label: 'Pivoter les pages à gauche', run: () => rotatePages(-90) }, { id: 'rotate-right', label: 'Pivoter les pages à droite', run: () => rotatePages(90) },
+  { id: 'duplicate-pages', label: 'Dupliquer les pages', run: duplicatePages }, { id: 'delete-pages', label: 'Supprimer les pages', run: deletePages },
+  { id: 'extract', label: 'Extraire les pages dans un nouveau PDF', run: extractPages }, { id: 'insert-blank', label: 'Insérer une page vierge', run: insertBlank },
+  { id: 'insert-files', label: 'Ajouter des PDF ou des images (fusionner)…', run: () => $('#file-insert').click() },
+  { id: 'split', label: 'Diviser le document…', run: splitDialog },
+  { id: 'watermark', label: 'Ajouter un filigrane…', run: watermarkDialog }, { id: 'number', label: 'Numéroter les pages…', run: numberDialog },
+  { id: 'meta', label: 'Propriétés du document…', run: metaDialog },
+  { id: 'export-text', label: 'Exporter le texte (.txt)', run: () => busy('Extraction du texte', exportText) },
+  { id: 'export-png', label: 'Exporter la page courante en image (.png)', run: () => busy('Création de l\'image', () => exportPng(S.pages[currentPage()], currentPage() + 1)) },
+  { id: 'read', label: 'Lire la page à voix haute', run: readAloud },
+  { id: 'night', label: 'Lecture de nuit (pages inversées)', run: () => document.body.classList.toggle('night') },
+  { id: 'theme', label: 'Basculer thème clair / sombre', run: toggleTheme },
+  { id: 'fullscreen', label: 'Plein écran', run: () => { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen())?.catch?.(() => toast('Plein écran indisponible ici.')); } },
+  { id: 'shortcuts', label: 'Raccourcis clavier', key: '?', run: shortcutsDialog },
+  { id: 'install', label: 'Installer sur le bureau…', run: () => installApp() },
+  { id: 'more', label: 'Plus d\'actions', run: moreMenu, hidden: true },
+];
+const cmd = (id) => CMDS.find((c) => c.id === id);
+const run = (id) => { const c = cmd(id); if (c) Promise.resolve(c.run()).catch((e) => { console.error(e); toast('Action impossible : ' + (e?.message || e), 'error'); }); };
+
+function moreMenu() {
+  const m = $('#menu');
+  if (!m.hidden) { m.hidden = true; return; }
+  const ids = ['export', 'export-docx', 'export-xlsx', 'export-md', '-', 'split', 'insert-files', '-', 'watermark', 'number', 'meta', '-', 'export-text', 'export-png', '-', 'read', 'night', 'theme', 'fullscreen', '-', 'install', 'shortcuts'];
+  m.replaceChildren(...ids.map((id) => id === '-' ? h('hr') : h('button', { onclick: () => { m.hidden = true; run(id); } }, cmd(id).label, cmd(id).key ? h('kbd', { text: cmd(id).key }) : null)));
+  m.hidden = false;
+  const r = $('#btn-more').getBoundingClientRect();
+  m.style.top = r.bottom + 6 + 'px'; m.style.right = Math.max(8, innerWidth - r.right) + 'px';
+}
+
+function palette() {
+  if ($('#palette')) return;
+  const input = h('input', { type: 'text', id: 'palette-input', placeholder: 'Que voulez-vous faire ?', autocomplete: 'off' }), list = h('div', { class: 'list' });
+  const d = h('dialog', { id: 'palette' }, input, list);
+  let items = [], idx = 0;
+  const norm = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  const draw = () => {
+    const q = norm(input.value).split(/\s+/).filter(Boolean);
+    items = CMDS.filter((c) => !c.hidden && c.id !== 'palette' && q.every((w) => norm(c.label).includes(w)));
+    idx = Math.min(idx, Math.max(0, items.length - 1));
+    list.replaceChildren(...items.map((c, i) => h('button', { type: 'button', class: i === idx ? 'on' : '', onclick: () => { d.close(); run(c.id); } }, c.label, c.key ? h('kbd', { text: c.key }) : null)));
+    if (!items.length) list.append(h('p', { class: 'empty', text: 'Aucune commande ne correspond.' }));
+    list.children[idx]?.scrollIntoView({ block: 'nearest' });
+  };
+  input.addEventListener('input', () => { idx = 0; draw(); });
+  d.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'ArrowDown') { idx = Math.min(items.length - 1, idx + 1); draw(); e.preventDefault(); }
+    else if (e.key === 'ArrowUp') { idx = Math.max(0, idx - 1); draw(); e.preventDefault(); }
+    else if (e.key === 'Enter' && items[idx]) { e.preventDefault(); const c = items[idx]; d.close(); run(c.id); }
+  });
+  d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
+  d.addEventListener('close', () => d.remove());
+  document.body.append(d); d.showModal(); draw();
+}
+
+// ---------- Mise à jour de l'interface ----------
+const SHAPES = ['ink', 'rect', 'ellipse', 'line', 'arrow'];
+function updateProps() {
+  const f = findAnnot(S.sel), type = f ? f.a.type : S.tool;
+  const show = {
+    color: [...SHAPES, 'text'].includes(type), hl: ['highlight', 'area'].includes(type), width: SHAPES.includes(type), size: type === 'text',
+    opacity: [...SHAPES, 'text', 'image'].includes(type), fill: ['rect', 'ellipse'].includes(type), del: !!f,
+  };
+  for (const g of $$('#props .pg')) g.hidden = !show[g.dataset.p];
+  const HINT = { select: 'Cliquez sur une annotation pour la modifier, ou choisissez un outil ci-dessus.', note: 'Cliquez sur la page pour y épingler une note.', whiteout: 'Tracez un rectangle : la zone est recouverte de blanc (le contenu reste dans le fichier).',
+    redact: 'Tracez un rectangle : le contenu sera définitivement supprimé à l\'enregistrement.', place: 'Cliquez sur la page pour placer l\'élément.', highlight: 'Sélectionnez du texte pour le surligner.', area: 'Tracez un rectangle pour surligner une zone.' };
+  $('#props-hint').textContent = f ? '' : HINT[S.tool] || '';
+  const st = f ? { ...S.style, ...f.a, hl: f.a.color } : S.style;
+  $('#p-width').value = st.width ?? 2; $('#p-width-v').textContent = st.width ?? 2;
+  $('#p-size').value = Math.round(st.size ?? 14); $('#p-opacity').value = st.opacity ?? 1; $('#p-fill').checked = !!st.fill;
+  for (const b of $$('#sw-color button')) b.classList.toggle('on', b.dataset.c === st.color);
+  for (const b of $$('#sw-hl button')) b.classList.toggle('on', b.dataset.c === st.hl);
+}
+function updateTools() {
+  for (const b of $$('.tools [data-tool]')) b.classList.toggle('on', b.dataset.tool === S.tool);
+  updateProps();
+}
+function updateZoom() {
+  const sel = $('#zoomsel'), c = sel.querySelector('[value=custom]');
+  if (S.zoomMode !== 'custom') { sel.value = S.zoomMode; return; }
+  const exact = [...sel.options].find((o) => Math.abs(+o.value - S.scale) < 0.004);
+  if (exact) sel.value = exact.value; else { c.hidden = false; c.textContent = Math.round(S.scale * 100) + ' %'; sel.value = 'custom'; }
+}
+
+function init() {
+  for (const b of $$('[data-icon]')) b.prepend(icon(b.dataset.icon));
+  for (const b of $$('[data-icon-only]')) b.append(icon(b.dataset.iconOnly));
+  for (const b of $$('button[aria-label]:not([title])')) b.title = b.getAttribute('aria-label');
+  if (inHost) $('[data-cmd=print]').hidden = true;
+  initViewer(); initAnnots(); initSidebar();
+
+  document.addEventListener('click', (e) => {
+    const c = e.target.closest('[data-cmd]'); if (c) { run(c.dataset.cmd); return; }
+    const t = e.target.closest('.tools [data-tool]'); if (t) { tool(t.dataset.tool)(); return; }
+    if (!e.target.closest('#menu')) $('#menu').hidden = true;
+  });
+  for (const t of $$('.tabs [data-tab]')) t.addEventListener('click', () => {
+    for (const x of $$('.tabs [data-tab]')) x.classList.toggle('on', x === t);
+    for (const p of $$('.panel')) p.classList.toggle('on', p.dataset.panel === t.dataset.tab);
+  });
+
+  // fichiers
+  $('#file-open').addEventListener('change', (e) => { requestOpen(e.target.files); e.target.value = ''; });
+  $('#file-insert').addEventListener('change', (e) => { insertFiles([...e.target.files]); e.target.value = ''; });
+  $('#file-image').addEventListener('change', async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) placeImage(await fileToDataURL(f), 240).catch(() => toast('Image illisible.', 'error')); });
+  let depth = 0; const dz = $('#dropzone'), hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+  addEventListener('dragenter', (e) => { if (hasFiles(e)) { depth++; dz.hidden = false; } });
+  addEventListener('dragleave', (e) => { if (hasFiles(e) && --depth <= 0) { depth = 0; dz.hidden = true; } });
+  addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
+  addEventListener('drop', (e) => { depth = 0; dz.hidden = true; if (!hasFiles(e)) return; e.preventDefault(); requestOpen(e.dataTransfer.files); });
+  $('#thumbs').addEventListener('drop', () => { depth = 0; dz.hidden = true; }, true);
+
+  // navigation, zoom, recherche
+  $('#docname').addEventListener('change', (e) => { S.name = e.target.value.trim() || 'document.pdf'; });
+  $('#pageno').addEventListener('change', (e) => { const n = parseInt(e.target.value, 10); if (n >= 1) scrollToPage(n - 1); else e.target.value = currentPage() + 1; });
+  $('#pageno').addEventListener('focus', (e) => e.target.select());
+  $('#zoomsel').addEventListener('change', (e) => { const v = e.target.value; if (v.startsWith('fit')) fit(v); else setScale(+v); });
+  let st = 0;
+  $('#search').addEventListener('input', (e) => { clearTimeout(st); st = setTimeout(() => runSearch(e.target.value), 220); });
+  $('#search').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); stepSearch(e.shiftKey ? -1 : 1); } else if (e.key === 'Escape') { e.target.value = ''; runSearch(''); e.target.blur(); } });
+
+  // propriétés
+  const sw = (box, colors, key) => {
+    box.append(...colors.map((c) => h('button', { type: 'button', dataset: { c }, style: `background:${c}`, 'aria-label': 'Couleur ' + c, onclick: () => { applyStyle(key, c); updateProps(); } })));
+    if (key === 'color') box.append(h('input', { type: 'color', id: 'p-color-custom', 'aria-label': 'Autre couleur', value: S.style.color, onchange: (e) => { applyStyle('color', e.target.value); updateProps(); } }));
+  };
+  sw($('#sw-color'), ['#17201c', '#d6336c', '#e8590c', '#2f9e44', '#1971c2', '#7048e8'], 'color');
+  sw($('#sw-hl'), ['#ffe14d', '#8ce99a', '#74c0fc', '#ffa8a8', '#eebefa'], 'hl');
+  $('#p-width').addEventListener('change', (e) => { applyStyle('width', +e.target.value); updateProps(); });
+  $('#p-width').addEventListener('input', (e) => { $('#p-width-v').textContent = e.target.value; });
+  $('#p-size').addEventListener('change', (e) => applyStyle('size', Math.min(144, Math.max(6, +e.target.value || 14))));
+  $('#p-opacity').addEventListener('change', (e) => applyStyle('opacity', +e.target.value));
+  $('#p-fill').addEventListener('change', (e) => applyStyle('fill', e.target.checked));
+
+  on('tool', updateTools); on('selection', updateProps); on('zoom', updateZoom);
+  on('history', () => { $('[data-cmd=undo]').disabled = !canUndo(); $('[data-cmd=redo]').disabled = !canRedo(); });
+  on('page', (i) => { if (document.activeElement !== $('#pageno')) $('#pageno').value = S.pages.length ? i + 1 : 0; $('#pagetotal').textContent = '/ ' + S.pages.length; });
+  on('search', () => { $('#search-count').textContent = search.query ? (search.hits.length ? `${search.cur + 1}/${search.hits.length}` : '0') : ''; });
+  on('mode', () => { if (!document.body.classList.contains('organize')) requestAnimationFrame(() => { rebuild(); }); });
+  on('structure', () => emit('page', currentPage()));
+
+  // clavier
+  addEventListener('keydown', (e) => {
+    const typing = e.target.closest?.('input, textarea, select, [contenteditable]');
+    const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
+    if (mod) {
+      const map = { o: 'open', s: 'save', p: 'print', k: 'palette', f: 'search-focus' };
+      if (map[k]) { e.preventDefault(); run(map[k]); return; }
+      if (typing) return;
+      if (k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); } else if (k === 'y') { e.preventDefault(); redo(); }
+      else if (k === 'd') { e.preventDefault(); duplicateSelected(); }
+      else if (k === '=' || k === '+') { e.preventDefault(); zoomBy(1.2); } else if (k === '-') { e.preventDefault(); zoomBy(1 / 1.2); }
+      else if (k === '0') { e.preventDefault(); fit('fit-width'); }
+      else if (k === 'a' && document.body.classList.contains('organize')) { e.preventDefault(); S.selPages = new Set(S.pages.map((p) => p.id)); emit('page', currentPage()); }
+      return;
+    }
+    if (typing || e.altKey) return;
+    if (e.key === 'Delete' || e.key === 'Backspace') { if (deleteSelected()) e.preventDefault(); else if (document.body.classList.contains('organize') && S.selPages.size) deletePages(); return; }
+    if (e.key === 'Escape') { $('#menu').hidden = true; if (S.sel) select(null); else if (S.tool !== 'select') setTool('select'); else if (document.body.classList.contains('organize')) run('organize'); return; }
+    if (e.key.startsWith('Arrow') && S.sel) { const d = e.shiftKey ? 10 : 1, v = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, -d], ArrowDown: [0, d] }[e.key]; if (nudge(...v)) e.preventDefault(); return; }
+    const keys = { v: 't-select', h: 't-highlight', t: 't-text', n: 't-note', d: 't-ink', r: 't-rect', o: 't-ellipse', l: 't-line', a: 't-arrow', g: 'organize', '+': 'zoomin', '=': 'zoomin', '-': 'zoomout', '?': 'shortcuts' };
+    if (keys[k]) { e.preventDefault(); run(keys[k]); }
+  });
+  addEventListener('beforeunload', (e) => { if (S.dirty && !S.sample && !inHost) e.preventDefault(); });
+
+  updateTools(); emit('history');
+  busy('Préparation', async () => {
+    const r = await addSource(await makeSample(), 'Bienvenue dans Folio.pdf');
+    S.pages = r.pages;
+    await adopt(r.src, 'Bienvenue dans Folio.pdf', true);
+  });
+}
+init();
+
+// ---------- Application de bureau (installée depuis l'app Claude) ----------
+function drawIcon() {
+  const c = h('canvas'); c.width = c.height = 256; const x = c.getContext('2d');
+  x.fillStyle = '#0f6b4f'; x.beginPath(); x.roundRect(8, 8, 240, 240, 54); x.fill();
+  x.fillStyle = '#fbfcfb'; x.beginPath(); x.moveTo(74, 48); x.lineTo(150, 48); x.lineTo(186, 84); x.lineTo(186, 208); x.lineTo(74, 208); x.closePath(); x.fill();
+  x.fillStyle = '#cfe3da'; x.beginPath(); x.moveTo(150, 48); x.lineTo(150, 84); x.lineTo(186, 84); x.closePath(); x.fill();
+  x.fillStyle = '#ffe14d'; x.fillRect(74, 150, 112, 34);
+  x.fillStyle = '#17201c'; x.fillRect(90, 104, 80, 7); x.fillRect(90, 124, 56, 7);
+  return c.toDataURL('image/png');
+}
+let deskApi = null, deskState = 'loading', inApp = false;
+function installApp() {
+  if (inApp) { toast('Vous êtes déjà dans l\'application installée.'); return; }
+  const open = deskState === 'installed' && deskApi?.install?.open;
+  if (open || deskState === 'available') {
+    deskApi.install[open ? 'open' : 'request']().then((r) => { if (r === 'failed' || r === 'unavailable') toast('Claude n\'a pas pu installer l\'application (' + r + ').', 'error'); }, (e) => toast('Installation refusée : ' + (e?.message || e), 'error'));
+    return;
+  }
+  const why = deskState === 'loading' ? 'La vérification est encore en cours, réessayez dans quelques secondes.'
+    : deskState === 'none' ? 'Cette vue ne propose pas l\'installation : ouvrez Folio dans l\'application Claude pour ordinateur (Mac ou Windows), et vérifiez que les applications de bureau sont activées pour votre compte.'
+    : deskState === 'installed' ? 'L\'application est déjà installée sur cet ordinateur : ouvrez-la depuis vos applications.'
+    : 'L\'installation n\'est pas disponible ici (navigateur, mobile ou fenêtre détachée). Ouvrez Folio dans la fenêtre principale de l\'application Claude pour ordinateur.';
+  dialog({ title: 'Installation sur le bureau', body: h('p', { text: why + ' (état : ' + deskState + ')' }), ok: 'Compris', cancel: null });
+}
+async function initDesktop() {
+  let desktop = null;
+  try { desktop = await window.claude?.use?.('desktop'); } catch {}
+  deskApi = desktop;
+  if (!desktop) { deskState = 'none'; return; }
+  if (desktop.window && desktop.app?.dock) {   // fenêtre de l'application installée
+    desktop.app.dock.setIcon(drawIcon()).catch(() => {});
+    desktop.window.setOptions({ width: 1320, height: 880, minWidth: 760, minHeight: 520 }).catch(() => {});
+    inApp = true; deskState = 'app';
+    return;
+  }
+  const btn = h('button', { class: 'ghost', id: 'btn-install', hidden: true });
+  $('#topbar .group.end').prepend(btn);
+  const offer = (state) => {
+    if (state === 'opened' || state === 'cancelled') return;
+    deskState = state || 'unavailable';
+    const open = state === 'installed' && desktop.install.open;
+    if (!open && state !== 'available') { btn.hidden = true; return; }
+    btn.hidden = false; btn.textContent = open ? 'Ouvrir l\'application' : 'Installer sur le bureau';
+    btn.onclick = () => desktop.install[open ? 'open' : 'request']().then(offer, () => toast('Installation impossible depuis cette vue.', 'error'));
+  };
+  try { offer(await desktop.install?.state()); } catch { deskState = 'unavailable'; }
+}
+initDesktop();

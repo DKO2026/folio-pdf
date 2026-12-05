@@ -1,0 +1,92 @@
+// Géométrie partagée entre l'affichage SVG et l'export PDF
+export const LH = 1.25;           // interligne du texte
+export const NOTE = 20;           // taille de l'icône de note
+export const BOX = new Set(['rect', 'ellipse', 'redact', 'whiteout', 'image']);
+
+const rectC = (x, y, w, h) => [['M', x, y], ['L', x + w, y], ['L', x + w, y + h], ['L', x, y + h], ['Z']];
+
+export function arrowPts(a) {
+  const ang = Math.atan2(a.y2 - a.y1, a.x2 - a.x1), L = Math.max(10, a.width * 4), s = 0.45;
+  return [
+    [a.x2 - L * Math.cos(ang - s), a.y2 - L * Math.sin(ang - s)],
+    [a.x2, a.y2],
+    [a.x2 - L * Math.cos(ang + s), a.y2 - L * Math.sin(ang + s)],
+  ];
+}
+
+export function shapeCmds(a) {
+  switch (a.type) {
+    case 'rect': case 'redact': case 'whiteout': case 'image':
+      return rectC(a.x, a.y, a.w, a.h);
+    case 'ellipse': {
+      const rx = a.w / 2, ry = a.h / 2, cx = a.x + rx, cy = a.y + ry, k = 0.5522848;
+      return [['M', cx + rx, cy],
+        ['C', cx + rx, cy + k * ry, cx + k * rx, cy + ry, cx, cy + ry],
+        ['C', cx - k * rx, cy + ry, cx - rx, cy + k * ry, cx - rx, cy],
+        ['C', cx - rx, cy - k * ry, cx - k * rx, cy - ry, cx, cy - ry],
+        ['C', cx + k * rx, cy - ry, cx + rx, cy - k * ry, cx + rx, cy], ['Z']];
+    }
+    case 'line': return [['M', a.x1, a.y1], ['L', a.x2, a.y2]];
+    case 'arrow': {
+      const [p1, tip, p2] = arrowPts(a);
+      return [['M', a.x1, a.y1], ['L', a.x2, a.y2], ['M', ...p1], ['L', ...tip], ['L', ...p2]];
+    }
+    case 'ink': {
+      const pts = a.points;
+      if (pts.length < 2) return [['M', ...pts[0]], ['L', pts[0][0] + 0.01, pts[0][1]]];
+      const c = [['M', ...pts[0]]];
+      for (let i = 1; i < pts.length - 1; i++) {
+        const mx = (pts[i][0] + pts[i + 1][0]) / 2, my = (pts[i][1] + pts[i + 1][1]) / 2;
+        c.push(['Q', pts[i][0], pts[i][1], mx, my]);
+      }
+      c.push(['L', ...pts[pts.length - 1]]);
+      return c;
+    }
+    case 'highlight':
+      return a.rects.flatMap((r) => rectC(r.x, r.y, r.w, r.h));
+  }
+  return [];
+}
+
+const f = (n) => (Math.round(n * 100) / 100).toString();
+export function toD(cmds, map) {
+  return cmds.map((c) => {
+    let s = c[0];
+    for (let i = 1; i < c.length; i += 2) {
+      const [x, y] = map ? map(c[i], c[i + 1]) : [c[i], c[i + 1]];
+      s += f(x) + ' ' + f(y) + ' ';
+    }
+    return s;
+  }).join('');
+}
+
+export function translate(a, dx, dy) {
+  if ('x' in a) { a.x += dx; a.y += dy; }
+  if ('x1' in a) { a.x1 += dx; a.y1 += dy; a.x2 += dx; a.y2 += dy; }
+  if (a.points) a.points = a.points.map(([x, y]) => [x + dx, y + dy]);
+  if (a.rects) a.rects = a.rects.map((r) => ({ ...r, x: r.x + dx, y: r.y + dy }));
+}
+
+// Rotation visuelle antihoraire d'un vecteur (repère y vers le bas)
+export const rotVec = (u, v, deg) => { const t = (deg * Math.PI) / 180; return [u * Math.cos(t) + v * Math.sin(t), -u * Math.sin(t) + v * Math.cos(t)]; };
+// Coordonnées « telles qu'affichées » (page pivotée par l'utilisateur) → repère de base de la page
+export function d2b(p, X, Y) {
+  switch (p.rot) { case 90: return [Y, p.h - X]; case 180: return [p.w - X, p.h - Y]; case 270: return [p.w - Y, X]; default: return [X, Y]; }
+}
+export const dispSize = (p) => (p.rot % 180 ? [p.h, p.w] : [p.w, p.h]);
+export function imageBox(a) {
+  const ang = a.angle || 0, [iw, ih] = ang % 180 ? [a.h, a.w] : [a.w, a.h];
+  return { ang, iw, ih, cx: a.x + a.w / 2, cy: a.y + a.h / 2 };
+}
+
+let mctx;
+export function textWidth(text, size) {
+  mctx ??= document.createElement('canvas').getContext('2d');
+  mctx.font = `${size}px Helvetica, Arial, sans-serif`;
+  return Math.max(...text.split('\n').map((l) => mctx.measureText(l).width));
+}
+
+export const TYPE_LABEL = {
+  rect: 'Rectangle', ellipse: 'Ellipse', line: 'Ligne', arrow: 'Flèche', ink: 'Dessin', highlight: 'Surlignage',
+  text: 'Texte', note: 'Note', image: 'Image', redact: 'Caviardage', whiteout: 'Correcteur',
+};

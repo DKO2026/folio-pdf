@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Folio PDF</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@1,6..72,500&family=Hanken+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="vendor/pdf_viewer.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body data-tool="select">
+
+<header id="topbar">
+  <div class="brand" title="Folio PDF"><span class="mark"></span><span class="word">Folio</span></div>
+  <div class="group">
+    <button data-cmd="open" data-icon="open">Ouvrir</button>
+    <button data-cmd="save" data-icon="save" class="primary">Enregistrer</button>
+    <button data-cmd="print" data-icon="print" class="icon" aria-label="Imprimer"></button>
+  </div>
+  <div class="group">
+    <button data-cmd="undo" data-icon="undo" class="icon" aria-label="Annuler"></button>
+    <button data-cmd="redo" data-icon="redo" class="icon" aria-label="Rétablir"></button>
+  </div>
+  <div class="docname"><input id="docname" type="text" aria-label="Nom du fichier" spellcheck="false"><span id="sample-chip" class="chip" hidden>exemple</span></div>
+  <div class="group nav">
+    <button data-cmd="prev" data-icon="up" class="icon" aria-label="Page précédente"></button>
+    <input id="pageno" type="text" inputmode="numeric" aria-label="Numéro de page"><span id="pagetotal" class="mono">/ 0</span>
+    <button data-cmd="next" data-icon="down" class="icon" aria-label="Page suivante"></button>
+  </div>
+  <div class="group">
+    <button data-cmd="zoomout" data-icon="zoomout" class="icon" aria-label="Zoom arrière"></button>
+    <select id="zoomsel" aria-label="Zoom">
+      <option value="fit-width">Largeur</option><option value="fit-page">Page entière</option>
+      <option value="0.5">50 %</option><option value="0.75">75 %</option><option value="1">100 %</option>
+      <option value="1.25">125 %</option><option value="1.5">150 %</option><option value="2">200 %</option><option value="3">300 %</option>
+      <option value="custom" hidden></option>
+    </select>
+    <button data-cmd="zoomin" data-icon="zoomin" class="icon" aria-label="Zoom avant"></button>
+  </div>
+  <div class="search">
+    <span data-icon-only="search"></span>
+    <input id="search" type="search" placeholder="Rechercher dans le document" aria-label="Rechercher">
+    <span id="search-count" class="mono"></span>
+    <button data-cmd="search-prev" data-icon="up" class="icon sm" aria-label="Résultat précédent"></button>
+    <button data-cmd="search-next" data-icon="down" class="icon sm" aria-label="Résultat suivant"></button>
+  </div>
+  <div class="group end">
+    <button data-cmd="organize" data-icon="grid" id="btn-organize">Organiser</button>
+    <button data-cmd="palette" data-icon="command" class="icon" aria-label="Palette de commandes"></button>
+    <button data-cmd="more" data-icon="more" class="icon" id="btn-more" aria-label="Plus d'actions"></button>
+  </div>
+</header>
+
+<div id="toolbar">
+  <div class="tools" role="toolbar" aria-label="Outils">
+    <button data-tool="select" data-icon="cursor" title="Sélection (V)">Sélection</button>
+    <span class="sep"></span>
+    <button data-tool="highlight" data-icon="highlight" title="Surligner du texte (H)">Surligner</button>
+    <button data-tool="area" data-icon="area" title="Surligner une zone (document scanné)">Zone</button>
+    <button data-tool="text" data-icon="text" title="Ajouter du texte (T)">Texte</button>
+    <button data-tool="note" data-icon="note" title="Note (N)">Note</button>
+    <button data-tool="ink" data-icon="pen" title="Dessin libre (D)">Dessin</button>
+    <button data-tool="rect" data-icon="rect" class="icon" title="Rectangle (R)" aria-label="Rectangle"></button>
+    <button data-tool="ellipse" data-icon="ellipse" class="icon" title="Ellipse (O)" aria-label="Ellipse"></button>
+    <button data-tool="line" data-icon="line" class="icon" title="Ligne (L)" aria-label="Ligne"></button>
+    <button data-tool="arrow" data-icon="arrow" class="icon" title="Flèche (A)" aria-label="Flèche"></button>
+    <span class="sep"></span>
+    <button data-cmd="sign" data-icon="sign" title="Signer">Signer</button>
+    <button data-cmd="stamp" data-icon="stamp" title="Tampon">Tampon</button>
+    <button data-cmd="image" data-icon="image" title="Insérer une image">Image</button>
+    <span class="sep"></span>
+    <button data-tool="whiteout" data-icon="eraser" title="Masquer une zone en blanc">Correcteur</button>
+    <button data-tool="redact" data-icon="redact" title="Supprimer définitivement le contenu d'une zone">Caviarder</button>
+  </div>
+  <div class="props" id="props">
+    <span id="props-hint"></span>
+    <div class="pg" data-p="color"><span class="lbl">Couleur</span><span id="sw-color" class="swatches"></span></div>
+    <div class="pg" data-p="hl"><span class="lbl">Surligneur</span><span id="sw-hl" class="swatches"></span></div>
+    <label class="pg" data-p="width"><span class="lbl">Trait</span><input id="p-width" type="range" min="1" max="14" step="1"><span id="p-width-v" class="mono"></span></label>
+    <label class="pg" data-p="size"><span class="lbl">Taille</span><input id="p-size" type="number" min="6" max="144" step="1"></label>
+    <label class="pg" data-p="opacity"><span class="lbl">Opacité</span><input id="p-opacity" type="range" min="0.1" max="1" step="0.05"></label>
+    <label class="pg" data-p="fill"><input id="p-fill" type="checkbox"><span class="lbl">Fond</span></label>
+    <button class="pg icon" data-p="del" data-cmd="delete" data-icon="trash" title="Supprimer l'annotation (Suppr)" aria-label="Supprimer l'annotation"></button>
+  </div>
+</div>
+
+<div id="main">
+  <aside id="sidebar">
+    <div class="tabs" role="tablist">
+      <button role="tab" data-tab="pages" class="on">Pages</button>
+      <button role="tab" data-tab="outline">Signets</button>
+      <button role="tab" data-tab="comments">Annotations <span id="tab-comments-count" class="count"></span></button>
+    </div>
+    <div class="panel on" data-panel="pages">
+      <div class="pagebar">
+        <span id="page-count" class="mono"></span>
+        <span class="grow"></span>
+        <button data-cmd="rotate-left" data-icon="rotl" class="icon sm" title="Pivoter à gauche" aria-label="Pivoter à gauche"></button>
+        <button data-cmd="rotate-right" data-icon="rotr" class="icon sm" title="Pivoter à droite" aria-label="Pivoter à droite"></button>
+        <button data-cmd="duplicate-pages" data-icon="copy" class="icon sm" title="Dupliquer" aria-label="Dupliquer les pages"></button>
+        <button data-cmd="extract" data-icon="extract" class="icon sm" title="Extraire dans un nouveau PDF" aria-label="Extraire les pages"></button>
+        <button data-cmd="delete-pages" data-icon="trash" class="icon sm" title="Supprimer" aria-label="Supprimer les pages"></button>
+        <span class="sep"></span>
+        <button data-cmd="insert-blank" data-icon="blank" class="icon sm" title="Insérer une page vierge" aria-label="Insérer une page vierge"></button>
+        <button data-cmd="insert-files" data-icon="plus" class="sm" title="Ajouter des PDF ou des images">Ajouter</button>
+        <button data-cmd="organize" class="sm only-organize primary">Terminer</button>
+      </div>
+      <p class="hint only-organize">Glissez les pages pour les réordonner. Ctrl ou Maj + clic pour en sélectionner plusieurs. Déposez des fichiers PDF ou des images pour les fusionner ici.</p>
+      <div id="thumbs"></div>
+    </div>
+    <div class="panel" data-panel="outline"><div id="outline"></div></div>
+    <div class="panel" data-panel="comments"><div id="comments"></div></div>
+  </aside>
+  <main id="viewer" tabindex="0"><div id="pages"></div></main>
+</div>
+
+<div id="dropzone" hidden><div>Déposez vos fichiers PDF ou images</div></div>
+<div id="busy" hidden><div class="spin"></div><span id="busy-label"></span></div>
+<div id="toasts" aria-live="polite"></div>
+<div id="menu" class="menu" hidden></div>
+<input id="file-open" type="file" accept="application/pdf,.pdf,image/*" multiple hidden>
+<input id="file-insert" type="file" accept="application/pdf,.pdf,image/*" multiple hidden>
+<input id="file-image" type="file" accept="image/*" hidden>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
