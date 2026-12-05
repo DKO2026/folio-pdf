@@ -3,7 +3,9 @@ import { S, h, pdfjs, pageText, setPageText, setPageOcr, inHost } from './core.j
 import { d2b } from './geom.js';
 
 const BASE = new URL('../vendor/tesseract/', import.meta.url).href;
-export const OCR_LANGS = { fra: 'Français', eng: 'Anglais', 'fra+eng': 'Français et anglais' };
+export const OCR_LANGS = { fra: 'Français', eng: 'Anglais', spa: 'Espagnol', deu: 'Allemand', ita: 'Italien', por: 'Portugais', nld: 'Néerlandais', pol: 'Polonais', rus: 'Russe', ara: 'Arabe', chi_sim: 'Chinois simplifié', jpn: 'Japonais' };
+// écritures sans police intégrable : texte utilisable à l'écran et dans les conversions, mais pas inscrit dans le PDF enregistré
+export const OCR_SCREEN_ONLY = ['ara', 'chi_sim', 'jpn'];
 export const ocrAvailable = () => !inHost;
 
 let loading = null;

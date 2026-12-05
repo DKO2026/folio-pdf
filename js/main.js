@@ -8,6 +8,7 @@ import { buildPdf, exportText, exportPng, printPdf, parseRanges } from './export
 import { textWidth, LH, d2b, dispSize } from './geom.js';
 import { convert, FORMATS } from './convert.js';
 import { recognizePages, textLength, ocrAvailable, OCR_LANGS } from './ocr.js';
+import { info as exportInfo } from './exporter.js';
 import { refreshPages } from './viewer.js';
 import { pageOcr } from './core.js';
 
@@ -331,6 +332,7 @@ async function save(opts) {
     const bytes = await buildPdf(S.pages, opts);
     const okSave = await saveFile(new Blob([bytes], { type: 'application/pdf' }), pdfName());
     if (okSave && opts?.password) toast('PDF protégé par mot de passe.', 'ok');
+    if (okSave && exportInfo.ocrSkipped) toast(`${exportInfo.ocrSkipped} mots reconnus par OCR n'ont pas pu être inscrits dans le PDF (écriture sans police intégrable).`);
     if (okSave) { S.dirty = false; if (hasRedact) toast('Les zones caviardées ont été supprimées du fichier (pages concernées converties en image).', 'ok'); }
   });
 }
@@ -397,11 +399,17 @@ async function ocrDialog() {
     return;
   }
   const scope = h('select', { id: 'ocr-scope' }, h('option', { value: 'scan', text: 'Toutes les pages sans texte' }), h('option', { value: 'sel', text: 'Pages sélectionnées (ou page courante)' }));
-  const lang = h('select', { id: 'ocr-lang' }, Object.entries(OCR_LANGS).map(([v, t]) => h('option', { value: v, text: t, selected: v === 'fra+eng' })));
+  let saved = ['fra', 'eng']; try { const l = JSON.parse(localStorage.getItem('folio.ocrLangs')); if (Array.isArray(l) && l.length) saved = l.filter((x) => x in OCR_LANGS); } catch {}
+  const boxes = Object.entries(OCR_LANGS).map(([v, t]) => h('label', { class: 'pg' }, h('input', { type: 'checkbox', id: 'ocr-l-' + v, value: v, checked: saved.includes(v) }), h('span', { text: t })));
+  const langBox = h('div', { class: 'langs' }, boxes);
+  const lang = { get value() { return $$('input:checked', langBox).map((i) => i.value).join('+'); } };
   const ok = await dialog({ title: 'Reconnaître le texte (OCR)', ok: 'Lancer la reconnaissance',
     body: [h('p', { text: 'Le texte des pages scannées devient sélectionnable, cherchable, surlignable et exportable. Tout se passe sur votre appareil ; comptez quelques secondes par page.' }),
-      h('div', { class: 'row' }, field('Pages', scope), field('Langue du document', lang))] });
+      field('Pages', scope), h('div', { class: 'field' }, 'Langues présentes dans le document', langBox),
+      h('p', { text: 'Ne cochez que les langues réellement présentes : chaque langue ajoutée ralentit la reconnaissance. Pour l\'arabe, le chinois et le japonais, le texte reconnu est utilisable à l\'écran et dans les exports Word, Excel et Markdown, mais n\'est pas inscrit dans le PDF enregistré.' })],
+    onOk: () => (lang.value ? true : (toast('Cochez au moins une langue.', 'error'), false)) });
   if (!ok) return;
+  try { localStorage.setItem('folio.ocrLangs', JSON.stringify(lang.value.split('+'))); } catch {}
   const cand = [...new Map((scope.value === 'sel' ? targets() : S.pages).map((p) => [p.proxy, p])).values()], todo = [];
   let skipped = 0;
   for (const p of cand) { if (pageOcr(p) ? scope.value === 'sel' : (await textLength(p)) < 10) todo.push(p); else skipped++; }

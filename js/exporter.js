@@ -18,7 +18,10 @@ const canvasBytes = (canvas, type, q) => new Promise((res) => canvas.toBlob(asyn
 /**
  * opts.raster : aplatit chaque page en image (dpi, quality)
  */
+export const info = { ocrSkipped: 0 };   // bilan du dernier export
+
 export async function buildPdf(pages = S.pages, opts = {}) {
+  info.ocrSkipped = 0;
   const { PDFDocument, degrees, StandardFonts, BlendMode, LineCapStyle, PDFHexString } = PDFLib;
   const docs = new Map();
   const srcDoc = async (id) => {
@@ -70,9 +73,9 @@ export async function buildPdf(pages = S.pages, opts = {}) {
   }
 
   const font = await out.embedFont(StandardFonts.Helvetica);
-  const safe = new Map();
+  const safe = new Map(), stdSet = new Set(font.getCharacterSet());
   const clean = (s) => [...s].map((ch) => {
-    if (!safe.has(ch)) { try { font.encodeText(ch); safe.set(ch, ch); } catch { safe.set(ch, '?'); } }
+    if (!safe.has(ch)) safe.set(ch, stdSet.has(ch.codePointAt(0)) ? ch : '?');
     return safe.get(ch);
   }).join('');
   const FONTS = { sans: ['Helvetica', 'HelveticaBold', 'HelveticaOblique', 'HelveticaBoldOblique'], serif: ['TimesRoman', 'TimesRomanBold', 'TimesRomanItalic', 'TimesRomanBoldItalic'], mono: ['Courier', 'CourierBold', 'CourierOblique', 'CourierBoldOblique'] };
@@ -81,6 +84,26 @@ export async function buildPdf(pages = S.pages, opts = {}) {
     const name = (FONTS[a.font] || FONTS.sans)[(a.bold ? 1 : 0) + (a.italic ? 2 : 0)];
     if (!fontCache.has(name)) fontCache.set(name, await out.embedFont(StandardFonts[name]));
     return fontCache.get(name);
+  };
+  // Police Unicode (latin étendu, cyrillique, grec) chargée seulement si un texte sort du jeu de caractères standard
+  let uni = null, uniSet = null, uniTried = false;
+  const encodable = (s) => [...s].every((ch) => { clean(ch); return safe.get(ch) === ch; });
+  const uniFont = async () => {
+    if (uniTried) return uni;
+    uniTried = true;
+    try {
+      const [{ default: fontkit }, bytes] = await Promise.all([import('../vendor/fontkit.es.min.js'), fetch(new URL('../vendor/standard_fonts/LiberationSans-Regular.ttf', import.meta.url)).then((r) => r.arrayBuffer())]);
+      out.registerFontkit(fontkit);
+      uni = await out.embedFont(bytes, { subset: false }); uniSet = new Set(uni.getCharacterSet());
+    } catch (e) { console.warn('police Unicode indisponible', e); uni = null; }
+    return uni;
+  };
+  // → [police, texte] ; texte nettoyé si aucun moyen de l'écrire tel quel
+  const pick = async (text, std) => {
+    if (encodable(text)) return [std, text];
+    const u = await uniFont();
+    if (u && [...text].every((ch) => uniSet.has(ch.codePointAt(0)))) return [u, text];
+    return [std, null];
   };
   const images = new Map();
   const embed = async (asset) => {
@@ -100,14 +123,14 @@ export async function buildPdf(pages = S.pages, opts = {}) {
     if (ocr?.length) {
       const { pushGraphicsState, popGraphicsState, beginText, endText, setFontAndSize, showText, setTextRenderingMode, TextRenderingMode, rotateAndSkewTextRadiansAndTranslate } = PDFLib;
       const reds = p.annots.filter((a) => a.type === 'redact'), edits = p.annots.filter((a) => a.type === 'edit');
-      page.setFont(font);
-      const key = page.fontKey, ops = [pushGraphicsState(), beginText(), setTextRenderingMode(TextRenderingMode.Invisible)];
+      const keys = new Map(), keyOf = (f) => { if (!keys.has(f)) { page.setFont(f); keys.set(f, page.fontKey); } return keys.get(f); };
+      const ops = [pushGraphicsState(), beginText(), setTextRenderingMode(TextRenderingMode.Invisible)];
       for (const w of ocr) {
         if (reds.some((r) => w.x < r.x + r.w && w.x + w.w > r.x && w.y < r.y + r.h && w.y + w.h > r.y)) continue;
         if (edits.some((a) => editHit(a, w.x + w.w / 2, w.y + w.h / 2))) continue;
-        const t = clean(w.text); if (!t.trim()) continue;
-        const size = Math.max(2, Math.min(w.len / (font.widthOfTextAtSize(t, 1) || 1), w.fh * 1.6)), [x, y] = P(w.ox, w.oy);
-        ops.push(setFontAndSize(key, size), rotateAndSkewTextRadiansAndTranslate(((R + w.r) * Math.PI) / 180, 0, 0, x, y), showText(font.encodeText(t + (w.eol ? '' : ' '))));
+        const [f, t] = await pick(w.text, font); if (!t || !t.trim()) { if (!t) info.ocrSkipped++; continue; }
+        const size = Math.max(2, Math.min(w.len / (f.widthOfTextAtSize(t, 1) || 1), w.fh * 1.6)), [x, y] = P(w.ox, w.oy);
+        ops.push(setFontAndSize(keyOf(f), size), rotateAndSkewTextRadiansAndTranslate(((R + w.r) * Math.PI) / 180, 0, 0, x, y), showText(f.encodeText(t + (w.eol ? '' : ' '))));
       }
       page.pushOperators(...ops, endText(), popGraphicsState());
     }
@@ -136,17 +159,18 @@ export async function buildPdf(pages = S.pages, opts = {}) {
         }
         case 'text': {
           const th = ((a.angle || 0) * Math.PI) / 180;
-          a.text.split('\n').map(clean).forEach((line, k) => {
+          for (const [k, raw] of a.text.split('\n').entries()) {
+            const [f, t] = await pick(raw, font), line = t ?? clean(raw);
             const d = a.size + k * a.size * LH;
             const [x, y] = P(a.x + d * Math.sin(th), a.y + d * Math.cos(th));
-            if (line) page.drawText(line, { x, y, size: a.size, font, color: hex(a.color), opacity: op, rotate: degrees(R + (a.angle || 0)) });
-          });
+            if (line) page.drawText(line, { x, y, size: a.size, font: f, color: hex(a.color), opacity: op, rotate: degrees(R + (a.angle || 0)) });
+          }
           break;
         }
         case 'edit': {
           path({ color: hex(a.bg), borderWidth: 0 });
-          const t = clean(a.text);
-          if (t.trim()) { const [x, y] = P(a.x, a.y); page.drawText(t, { x, y, size: a.size, font: await fontFor(a), color: hex(a.color), opacity: op, rotate: degrees(R + (a.angle || 0)) }); }
+          const [f, t0] = await pick(a.text, await fontFor(a)), t = t0 ?? clean(a.text);
+          if (t.trim()) { const [x, y] = P(a.x, a.y); page.drawText(t, { x, y, size: a.size, font: f, color: hex(a.color), opacity: op, rotate: degrees(R + (a.angle || 0)) }); }
           break;
         }
         case 'note': {
