@@ -332,7 +332,7 @@ async function save(opts) {
     const hasRedact = S.pages.some((p) => p.annots.some((a) => a.type === 'redact'));
     const bytes = await buildPdf(S.pages, opts);
     const okSave = await saveFile(new Blob([bytes], { type: 'application/pdf' }), pdfName(opts?.suffix));
-    if (okSave && opts?.sign) toast('Document signé par ' + opts.sign.cert.name + '. Ne le modifiez plus : toute modification invaliderait la signature.', 'ok');
+    if (okSave && opts?.sign) toast('Document signé par ' + opts.sign.cert.name + (opts.sign.tsa ? ', avec horodatage certifié' : '') + '. Ne le modifiez plus : toute modification invaliderait la signature.', 'ok');
     if (okSave && opts?.password) toast('PDF protégé par mot de passe.', 'ok');
     if (okSave && exportInfo.ocrSkipped) toast(`${exportInfo.ocrSkipped} mots reconnus par OCR n'ont pas pu être inscrits dans le PDF (écriture sans police intégrable).`);
     if (okSave) { S.dirty = false; if (hasRedact) toast('Les zones caviardées ont été supprimées du fichier (pages concernées converties en image).', 'ok'); }
@@ -344,7 +344,7 @@ async function convertTo(format) {
   });
 }
 async function certDialog() {
-  const { openCertificate, createCertificate } = await import('./sign.js');
+  const { openCertificate, createCertificate, TSA_SERVICES, defaultRelay } = await import('./sign.js');
   let p12 = null;
   const fileIn = h('input', { type: 'file', id: 'cs-file', accept: '.p12,.pfx,application/x-pkcs12' }), pw = h('input', { type: 'password', id: 'cs-pw', autocomplete: 'off' });
   const status = h('p', { id: 'cs-status', text: 'Aucun certificat chargé.' });
@@ -352,6 +352,12 @@ async function certDialog() {
   const reason = h('input', { type: 'text', id: 'cs-reason', placeholder: 'par exemple : Approbation du rapport' }), loc = h('input', { type: 'text', id: 'cs-loc', placeholder: 'par exemple : Lyon' });
   const visible = h('input', { type: 'checkbox', id: 'cs-visible', checked: true });
   const where = h('select', { id: 'cs-where' }, [['last-left', 'Dernière page, en bas à gauche'], ['last-right', 'Dernière page, en bas à droite'], ['first-left', 'Première page, en bas à gauche'], ['first-right', 'Première page, en bas à droite']].map(([v, t]) => h('option', { value: v, text: t })));
+  let relaySaved = ''; try { relaySaved = localStorage.getItem('folio.tsaRelay') || ''; } catch {}
+  const tsaOn = h('input', { type: 'checkbox', id: 'cs-tsa', checked: !inHost && !!relaySaved }), tsaSvc = h('select', { id: 'cs-tsa-svc' }, Object.entries(TSA_SERVICES).map(([v, t]) => h('option', { value: v, text: t })));
+  const tsaRelay = h('input', { type: 'text', id: 'cs-tsa-relay', value: relaySaved, placeholder: defaultRelay(), inputmode: 'url', spellcheck: 'false' });
+  const tsaBox = h('div', { hidden: !tsaOn.checked }, h('div', { class: 'row' }, field('Service d\'horodatage', tsaSvc), field('Adresse du relais', tsaRelay)),
+    h('p', { style: 'margin-top:8px', text: 'Un tiers atteste la date et l\'heure de la signature ; seule une empreinte lui est envoyée, jamais le document. Les services d\'horodatage refusant les appels venant d\'un navigateur, la demande passe par un relais (fichier api/tsa.js du projet, à héberger). Laissez l\'adresse vide si Folio est servi depuis le même hébergement que son relais.' }));
+  tsaOn.addEventListener('change', () => { tsaBox.hidden = !tsaOn.checked; });
   const makeBtn = h('button', { type: 'button', class: 'ghost', text: 'Je n\'ai pas de certificat : en créer un', onclick: async () => {
     const n = h('input', { type: 'text', id: 'cc-name' }), o = h('input', { type: 'text', id: 'cc-org' }), e = h('input', { type: 'text', id: 'cc-mail', inputmode: 'email' }), c = h('input', { type: 'text', id: 'cc-country', value: 'FR', maxlength: '2' });
     const p1 = h('input', { type: 'password', id: 'cc-pw', autocomplete: 'new-password' }), p2 = h('input', { type: 'password', id: 'cc-pw2', autocomplete: 'new-password' });
@@ -374,6 +380,7 @@ async function certDialog() {
       field('Certificat (.p12 ou .pfx)', fileIn), status, field('Mot de passe du certificat', pw), makeBtn,
       h('div', { class: 'row' }, field('Motif (facultatif)', reason), field('Lieu (facultatif)', loc)),
       h('label', { class: 'pg' }, visible, h('span', { text: 'Afficher une mention de signature sur le document' })), field('Emplacement de la mention', where),
+      h('label', { class: 'pg' }, tsaOn, h('span', { text: 'Ajouter un horodatage certifié (RFC 3161)' })), tsaBox,
       h('p', { text: 'Niveau juridique : la valeur de la signature dépend du certificat. Avec un certificat délivré par un prestataire reconnu, c\'est une signature avancée. Une signature « qualifiée » au sens du règlement eIDAS exige un dispositif certifié (carte, clé ou service distant) que Folio ne peut pas piloter.' })],
     onOk: async () => {
       if (!p12) { toast('Chargez un certificat .p12 ou créez-en un.', 'error'); return false; }
@@ -382,7 +389,14 @@ async function certDialog() {
   if (!res || !res.cert) return;
   if (res.expired) toast('Attention : ce certificat a expiré le ' + res.notAfter.toLocaleDateString('fr-FR') + '. La signature sera signalée comme non valide.', 'error');
   const [pg, corner] = where.value.split('-');
-  await save({ sign: { cert: res, reason: reason.value.trim(), location: loc.value.trim(), visible: visible.checked, page: pg, corner, date: new Date() }, suffix: '-signé' });
+  let tsa = null;
+  if (tsaOn.checked) {
+    const relay = tsaRelay.value.trim();
+    if (relay && !/^https?:\/\//i.test(relay)) { toast('L\'adresse du relais doit commencer par https://', 'error'); return; }
+    try { localStorage.setItem('folio.tsaRelay', relay); } catch {}
+    tsa = { service: tsaSvc.value, relay: relay || null };
+  }
+  await save({ sign: { tsa, cert: res, reason: reason.value.trim(), location: loc.value.trim(), visible: visible.checked, page: pg, corner, date: new Date() }, suffix: '-signé' });
 }
 async function exportDialog() {
   const mode = h('select', { id: 'ex-mode' },

@@ -2,7 +2,10 @@
 // Le certificat (.p12 / .pfx) et sa clé privée ne quittent jamais l'appareil et ne sont pas conservés.
 import { h } from './core.js';
 
-const SIG_HEX = 24000;   // place réservée pour la signature (12 000 octets)
+const SIG_HEX = 44000;   // place réservée pour la signature et son horodatage (22 000 octets)
+
+export const TSA_SERVICES = { sectigo: 'Sectigo', freetsa: 'FreeTSA', digicert: 'DigiCert', custom: 'Service configuré sur le relais' };
+export const defaultRelay = () => new URL('../api/tsa', import.meta.url).href;
 let loading = null;
 function forgeLib() {
   loading ??= new Promise((res, rej) => {
@@ -75,7 +78,7 @@ export async function addPlaceholder(out, page, sign, PDFLib) {
 
   let rect = [0, 0, 0, 0], ap = null;
   if (sign.visible) {
-    const w = 214, hh = sign.reason ? 62 : 50, m = 28, { width: pw } = page.getSize();
+    const w = 214, hh = 50 + (sign.reason ? 12 : 0) + (sign.tsa ? 12 : 0), m = 28, { width: pw } = page.getSize();
     const x = sign.corner === 'right' ? Math.max(m, pw - w - m) : m;
     rect = [x, m, x + w, m + hh];
     const font = await out.embedFont(StandardFonts.Helvetica), bold = await out.embedFont(StandardFonts.HelveticaBold);
@@ -84,6 +87,7 @@ export async function addPlaceholder(out, page, sign, PDFLib) {
     const lines = [['F1', 7, 'Signé numériquement par', font], ['F2', 10.5, c.name, bold],
       ['F1', 7, 'Le ' + sign.date.toLocaleDateString('fr-FR') + ' à ' + sign.date.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) + (sign.location ? ' · ' + sign.location : ''), font]];
     if (sign.reason) lines.push(['F1', 7, 'Motif : ' + sign.reason, font]);
+    if (sign.tsa) lines.push(['F1', 7, 'Horodatage certifié : ' + (TSA_SERVICES[sign.tsa.service] || sign.tsa.service), font]);
     const o = PDFLib, ops = [o.pushGraphicsState(), o.setLineWidth(0.8), o.setStrokingColor(rgb(0.06, 0.42, 0.31)), o.setFillingColor(rgb(0.97, 0.99, 0.98)),
       o.rectangle(0.5, 0.5, w - 1, hh - 1), o.fillAndStroke(), o.setFillingColor(rgb(0.06, 0.42, 0.31)), o.rectangle(0.5, 0.5, 4, hh - 1), o.fill(),
       o.setFillingColor(rgb(0.09, 0.13, 0.11)), o.beginText(), o.moveText(12, hh - 4)];
@@ -105,7 +109,29 @@ const find = (hay, needle, from = 0) => { outer: for (let i = from; i <= hay.len
 const enc = (s) => new TextEncoder().encode(s);
 
 /** Calcule la signature sur les octets définitifs et l'inscrit dans la place réservée. */
-export function signBytes(bytes, sign) {
+// Horodatage RFC 3161 : on fait horodater l'empreinte de la signature par un tiers, puis on joint son jeton à la signature.
+async function timestampToken(forge, signature, tsa) {
+  const a = forge.asn1, md = forge.md.sha256.create(); md.update(signature);
+  const req = a.create(a.Class.UNIVERSAL, a.Type.SEQUENCE, true, [
+    a.create(a.Class.UNIVERSAL, a.Type.INTEGER, false, a.integerToDer(1).getBytes()),
+    a.create(a.Class.UNIVERSAL, a.Type.SEQUENCE, true, [
+      a.create(a.Class.UNIVERSAL, a.Type.SEQUENCE, true, [a.create(a.Class.UNIVERSAL, a.Type.OID, false, a.oidToDer(forge.pki.oids.sha256).getBytes()), a.create(a.Class.UNIVERSAL, a.Type.NULL, false, '')]),
+      a.create(a.Class.UNIVERSAL, a.Type.OCTETSTRING, false, md.digest().getBytes())]),
+    a.create(a.Class.UNIVERSAL, a.Type.INTEGER, false, forge.util.hexToBytes('00' + forge.util.bytesToHex(forge.random.getBytesSync(8)))),
+    a.create(a.Class.UNIVERSAL, a.Type.BOOLEAN, false, String.fromCharCode(0xff))]);
+  const url = new URL(tsa.relay || defaultRelay()); url.searchParams.set('tsa', tsa.service);
+  let res;
+  try { res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/timestamp-query' }, body: fromBin(a.toDer(req).getBytes()), signal: AbortSignal.timeout(25000) }); }
+  catch { throw new Error('Horodatage impossible : le relais d\'horodatage est injoignable (' + url.host + ').'); }
+  if (!res.ok) throw new Error('Horodatage impossible : ' + (res.status === 404 || res.status === 405 ? 'aucun relais d\'horodatage à cette adresse (' + url.host + url.pathname + ').' : 'le relais a répondu ' + res.status + '.'));
+  let resp;
+  try { resp = a.fromDer(toBin(new Uint8Array(await res.arrayBuffer()))); } catch { throw new Error('Horodatage impossible : réponse illisible.'); }
+  const status = resp.value?.[0]?.value?.[0]?.value, token = resp.value?.[1];
+  if (!token || !status || status.charCodeAt(status.length - 1) > 1) throw new Error('Horodatage refusé par le service.');
+  return token;
+}
+
+export async function signBytes(bytes, sign) {
   const { forge, key, cert, chain } = sign.cert;
   const brAt = find(bytes, enc('/ByteRange'));
   const open = find(bytes, enc('['), brAt), close = find(bytes, enc(']'), open);
@@ -125,7 +151,14 @@ export function signBytes(bytes, sign) {
   p7.addSigner({ key, certificate: cert, digestAlgorithm: forge.pki.oids.sha256,
     authenticatedAttributes: [{ type: forge.pki.oids.contentType, value: forge.pki.oids.data }, { type: forge.pki.oids.signingTime, value: sign.date }, { type: forge.pki.oids.messageDigest }] });
   p7.sign({ detached: true });
-  const hex = forge.util.bytesToHex(forge.asn1.toDer(p7.toAsn1()).getBytes());
+  const p7asn = p7.toAsn1();
+  if (sign.tsa) {
+    const a = forge.asn1, token = await timestampToken(forge, p7.signers[0].signature, sign.tsa);
+    const signed = p7asn.value[1].value[0].value, signerInfo = signed[signed.length - 1].value[0];
+    signerInfo.value.push(a.create(a.Class.CONTEXT_SPECIFIC, 1, true, [a.create(a.Class.UNIVERSAL, a.Type.SEQUENCE, true, [
+      a.create(a.Class.UNIVERSAL, a.Type.OID, false, a.oidToDer('1.2.840.113549.1.9.16.2.14').getBytes()), a.create(a.Class.UNIVERSAL, a.Type.SET, true, [token])])]));
+  }
+  const hex = forge.util.bytesToHex(forge.asn1.toDer(p7asn).getBytes());
   if (hex.length > SIG_HEX) throw new Error('chaîne de certificats trop longue pour la place réservée');
   bytes.set(enc(hex.padEnd(SIG_HEX, '0')), cStart + 1);
   return bytes;
