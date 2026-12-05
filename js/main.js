@@ -29,7 +29,7 @@ const ICONS = {
   more: 'M5 12h.01M12 12h.01M19 12h.01', command: 'M4 7h16M4 12h10M4 17h13',
   rotl: 'M4 4v6h6M4.6 10A8 8 0 1 1 6 17', rotr: 'M20 4v6h-6M19.4 10A8 8 0 1 0 18 17',
   trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6', copy: 'M8 8h12v12H8zM16 8V4H4v12h4',
-  plus: 'M12 5v14M5 12h14', ocr: 'M4 8V5h3M20 8V5h-3M4 16v3h3M20 16v3h-3M8 12h8M8 9h5M8 15h6', extract: 'M12 14V3m0 0L8 7m4-4l4 4M5 13v7h14v-7', blank: 'M7 3h7l5 5v13H7zM14 3v5h5',
+  plus: 'M12 5v14M5 12h14', edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4M13 20h7', ocr: 'M4 8V5h3M20 8V5h-3M4 16v3h3M20 16v3h-3M8 12h8M8 9h5M8 15h6', extract: 'M12 14V3m0 0L8 7m4-4l4 4M5 13v7h14v-7', blank: 'M7 3h7l5 5v13H7zM14 3v5h5',
 };
 const icon = (name) => {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -453,6 +453,7 @@ const CMDS = [
   { id: 'zoomin', label: 'Zoom avant', key: '+', run: () => zoomBy(1.2) }, { id: 'zoomout', label: 'Zoom arrière', key: '-', run: () => zoomBy(1 / 1.2) },
   { id: 'fit-width', label: 'Ajuster à la largeur', run: () => fit('fit-width') }, { id: 'fit-page', label: 'Afficher la page entière', run: () => fit('fit-page') },
   { id: 't-select', label: 'Outil : sélection', key: 'V', run: tool('select') }, { id: 't-highlight', label: 'Outil : surligner le texte', key: 'H', run: () => { if (!highlightSelection()) tool('highlight')(); } },
+  { id: 't-edit', label: 'Outil : modifier le texte existant', key: 'E', run: tool('edittext') },
   { id: 't-area', label: 'Outil : surligner une zone', run: tool('area') },
   { id: 't-text', label: 'Outil : texte', key: 'T', run: tool('text') }, { id: 't-note', label: 'Outil : note', key: 'N', run: tool('note') },
   { id: 't-ink', label: 'Outil : dessin libre', key: 'D', run: tool('ink') }, { id: 't-rect', label: 'Outil : rectangle', key: 'R', run: tool('rect') },
@@ -526,12 +527,12 @@ const SHAPES = ['ink', 'rect', 'ellipse', 'line', 'arrow'];
 function updateProps() {
   const f = findAnnot(S.sel), type = f ? f.a.type : S.tool;
   const show = {
-    color: [...SHAPES, 'text'].includes(type), hl: ['highlight', 'area'].includes(type), width: SHAPES.includes(type), size: type === 'text',
+    color: [...SHAPES, 'text', 'edit'].includes(type), hl: ['highlight', 'area'].includes(type), width: SHAPES.includes(type), size: type === 'text' || type === 'edit',
     opacity: [...SHAPES, 'text', 'image'].includes(type), fill: ['rect', 'ellipse'].includes(type), del: !!f,
   };
   for (const g of $$('#props .pg')) g.hidden = !show[g.dataset.p];
   const HINT = { select: 'Cliquez sur une annotation pour la modifier, ou choisissez un outil ci-dessus.', note: 'Cliquez sur la page pour y épingler une note.', whiteout: 'Tracez un rectangle : la zone est recouverte de blanc (le contenu reste dans le fichier).',
-    redact: 'Tracez un rectangle : le contenu sera définitivement supprimé à l\'enregistrement.', place: 'Cliquez sur la page pour placer l\'élément.', highlight: 'Sélectionnez du texte pour le surligner.', area: 'Tracez un rectangle pour surligner une zone.' };
+    redact: 'Tracez un rectangle : le contenu sera définitivement supprimé à l\'enregistrement.', place: 'Cliquez sur la page pour placer l\'élément.', highlight: 'Sélectionnez du texte pour le surligner.', edittext: 'Cliquez sur une ligne de texte pour la réécrire. Entrée pour valider, Échap pour annuler la saisie en cours.', area: 'Tracez un rectangle pour surligner une zone.' };
   $('#props-hint').textContent = f ? '' : HINT[S.tool] || '';
   const st = f ? { ...S.style, ...f.a, hl: f.a.color } : S.style;
   $('#p-width').value = st.width ?? 2; $('#p-width-v').textContent = st.width ?? 2;
@@ -626,7 +627,7 @@ function init() {
     if (e.key === 'Delete' || e.key === 'Backspace') { if (deleteSelected()) e.preventDefault(); else if (document.body.classList.contains('organize') && S.selPages.size) deletePages(); return; }
     if (e.key === 'Escape') { $('#menu').hidden = true; if (S.sel) select(null); else if (S.tool !== 'select') setTool('select'); else if (document.body.classList.contains('organize')) run('organize'); return; }
     if (e.key.startsWith('Arrow') && S.sel) { const d = e.shiftKey ? 10 : 1, v = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, -d], ArrowDown: [0, d] }[e.key]; if (nudge(...v)) e.preventDefault(); return; }
-    const keys = { v: 't-select', h: 't-highlight', t: 't-text', n: 't-note', d: 't-ink', r: 't-rect', o: 't-ellipse', l: 't-line', a: 't-arrow', g: 'organize', '+': 'zoomin', '=': 'zoomin', '-': 'zoomout', '?': 'shortcuts' };
+    const keys = { v: 't-select', e: 't-edit', h: 't-highlight', t: 't-text', n: 't-note', d: 't-ink', r: 't-rect', o: 't-ellipse', l: 't-line', a: 't-arrow', g: 'organize', '+': 'zoomin', '=': 'zoomin', '-': 'zoomout', '?': 'shortcuts' };
     if (keys[k]) { e.preventDefault(); run(keys[k]); }
   });
   addEventListener('beforeunload', (e) => { if (S.dirty && !S.sample && !inHost) e.preventDefault(); });

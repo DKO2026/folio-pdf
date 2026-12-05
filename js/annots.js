@@ -1,6 +1,7 @@
 // Calque d'annotations : rendu SVG, sélection, outils de dessin
 import { S, $, h, uid, emit, on, pushUndo, dropUndo, findAnnot, clamp } from './core.js';
-import { shapeCmds, toD, translate, LH, NOTE, BOX, rotVec, imageBox } from './geom.js';
+import { shapeCmds, toD, translate, LH, NOTE, BOX, rotVec, imageBox, FONT_CSS } from './geom.js';
+import { startEdit } from './textedit.js';
 import { views, viewOfNode } from './viewer.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -79,6 +80,14 @@ function renderAnnot(a) {
       g.append(t);
       break;
     }
+    case 'edit': {
+      g.append(sv('path', { d: d(), fill: a.bg }));
+      if (!a._editing && a.text) {
+        const t = sv('text', { x: a.x, y: a.y, 'font-size': a.size, fill: a.color, 'font-family': FONT_CSS[a.font] || FONT_CSS.sans, 'font-weight': a.bold ? 700 : 400, 'font-style': a.italic ? 'italic' : 'normal', 'xml:space': 'preserve', transform: a.angle ? `rotate(${-a.angle} ${a.x} ${a.y})` : null });
+        t.textContent = a.text; g.append(t);
+      }
+      break;
+    }
     case 'note': {
       const n = NOTE;
       g.append(
@@ -131,7 +140,7 @@ export function clientToBase(view, x, y) {
   const p = new DOMPoint(x, y).matrixTransform(view.root.getScreenCTM().inverse());
   return [p.x, p.y];
 }
-function baseToClient(view, x, y) {
+export function baseToClient(view, x, y) {
   const p = new DOMPoint(x, y).matrixTransform(view.root.getScreenCTM());
   return [p.x, p.y];
 }
@@ -197,6 +206,7 @@ function onDown(e) {
     drawAnnots(view);
     return;
   }
+  if (tool === 'edittext') { e.preventDefault(); startEdit(view, pt); return; }
   if (tool === 'text' || tool === 'note') {
     e.preventDefault();
     pushUndo();
@@ -284,27 +294,35 @@ function onDbl(e) {
   const g = e.target.closest?.('.annots [data-id]'); const view = viewOfNode(e.target);
   if (!g || !view) return;
   const a = view.page.annots.find((x) => x.id === g.dataset.id);
-  if (a && (a.type === 'text' || a.type === 'note')) editText(view, a, false);
+  if (a && (a.type === 'text' || a.type === 'note' || a.type === 'edit')) editText(view, a, false);
 }
 
 // ---------- Édition de texte ----------
 export function editText(view, a, isNew) {
   $('.float-edit')?.blur();
-  const isNote = a.type === 'note';
-  const [cx, cy] = baseToClient(view, isNote ? a.x + NOTE + 4 : a.x, a.y);
+  const isNote = a.type === 'note', isEdit = a.type === 'edit';
+  const up = isEdit ? rotVec(0, -0.9 * a.size, a.angle || 0) : [0, 0];
+  const [cx, cy] = baseToClient(view, (isNote ? a.x + NOTE + 4 : a.x) + up[0], a.y + up[1]);
   const r = view.div.getBoundingClientRect();
   const ta = h('textarea', { class: 'float-edit' + (isNote ? ' note' : ''), spellcheck: 'false', placeholder: isNote ? 'Votre commentaire…' : 'Texte' });
   ta.value = a.text;
   ta.style.left = cx - r.left + 'px'; ta.style.top = cy - r.top + 'px';
   if (!isNote) { ta.style.fontSize = a.size * S.scale + 'px'; ta.style.lineHeight = LH; ta.style.color = a.color; a._editing = true; }
+  if (isEdit) { ta.rows = 1; ta.style.background = a.bg; ta.style.fontFamily = FONT_CSS[a.font] || FONT_CSS.sans; ta.style.fontWeight = a.bold ? 700 : 400; ta.style.fontStyle = a.italic ? 'italic' : 'normal'; ta.style.lineHeight = 1.2; ta.style.padding = '0'; ta.style.marginLeft = '-1px'; }
   const fit = () => { if (isNote) return; ta.style.width = '0'; ta.style.height = '0'; ta.style.width = Math.max(60, ta.scrollWidth + 12) + 'px'; ta.style.height = ta.scrollHeight + 2 + 'px'; };
   view.div.append(ta); fit(); drawAnnots(view);
   ta.addEventListener('input', fit);
-  ta.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) ta.blur(); });
+  ta.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape' && isEdit) ta.value = isNew ? a.orig : a.text;
+    if (e.key === 'Escape' || (e.key === 'Enter' && (isEdit || e.ctrlKey || e.metaKey))) { e.preventDefault(); ta.blur(); } });
   ta.addEventListener('blur', () => {
-    const val = ta.value.replace(/\s+$/, '');
+    const val = isEdit ? ta.value.replace(/\n/g, ' ') : ta.value.replace(/\s+$/, '');
     ta.remove(); delete a._editing;
     const p = view.page;
+    if (isEdit) {   // texte vide = ligne effacée ; texte identique à l'original = rien à faire
+      if (val === a.orig && isNew) { p.annots = p.annots.filter((x) => x !== a); dropUndo(); }
+      else if (val !== a.text) { if (!isNew) pushUndo(); a.text = val; }
+      drawAnnots(view); emit('annots-edited'); return;
+    }
     if (isNew) {
       if (!val) { p.annots = p.annots.filter((x) => x !== a); dropUndo(); }
       else { a.text = val; select(p.id, a.id); }
@@ -386,7 +404,7 @@ export function applyStyle(key, val) {
   const a = f.a;
   const ok = (key === 'color' && !['image', 'redact', 'whiteout', 'note'].includes(a.type))
     || (key === 'hl' && a.type === 'highlight')
-    || (key === 'width' && 'width' in a) || (key === 'size' && a.type === 'text')
+    || (key === 'width' && 'width' in a) || (key === 'size' && (a.type === 'text' || a.type === 'edit'))
     || (key === 'opacity' && !['redact', 'whiteout', 'note'].includes(a.type))
     || (key === 'fill' && (a.type === 'rect' || a.type === 'ellipse'));
   if (!ok || (key === 'color' && a.type === 'highlight')) return;

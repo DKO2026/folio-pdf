@@ -20,6 +20,7 @@ Une fois installée, l'application fonctionne aussi hors ligne.
 ## Fonctions
 
 - Lecture : défilement continu, zoom, recherche, signets, miniatures
+- Modification du texte existant : cliquez sur une ligne et réécrivez-la, la taille, la couleur, le fond et le style de police sont repris
 - Annotation : surligneur, texte, notes, dessin, formes, tampons, signature, images
 - Formulaires PDF : remplissage, valeurs conservées à l'enregistrement
 - Pages : réordonner, pivoter, dupliquer, supprimer, extraire, fusionner, diviser
@@ -41,6 +42,7 @@ puis ouvrez http://localhost:8765.
 - `js/core.js` : état, chargement des fichiers, annuler/rétablir
 - `js/viewer.js` : affichage des pages, zoom, recherche
 - `js/annots.js`, `js/geom.js` : annotations
+- `js/textedit.js` : modification du texte existant
 - `js/sidebar.js` : miniatures et opérations sur les pages
 - `js/exporter.js` : assemblage du PDF final
 - `js/convert.js` : conversion Word, Excel, Markdown
@@ -50,4 +52,4 @@ puis ouvrez http://localhost:8765.
 
 ## Limites
 
-Pas de modification directe du texte existant, pas de protection par mot de passe à l'export.
+Le texte modifié est masqué puis réécrit par-dessus : l'ancien texte reste dans le fichier sous le masque (utiliser le caviardage pour une suppression réelle). Pas de protection par mot de passe à l'export.

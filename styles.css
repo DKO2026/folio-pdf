@@ -161,6 +161,8 @@ body[data-tool="select"] svg.overlay .ui .handle { pointer-events: auto; }
 .handle[data-h^="p"] { cursor: crosshair; }
 .search .hit { fill: #ffd43b; fill-opacity: .45; } .search .hit-cur { fill: #ff922b; fill-opacity: .6; stroke: #e8590c; stroke-width: .6; }
 body[data-tool="highlight"] .textLayer { cursor: text; }
+body[data-tool="edittext"] .textLayer :is(span, br) { cursor: text; user-select: none; -webkit-user-select: none; }
+body[data-tool="edittext"] .textLayer span:hover { outline: 1.5px solid #1971c2; outline-offset: 1px; background: rgb(25 113 194 / .10); }
 .textLayer ::selection { background: rgb(25 113 194 / .28); }
 body[data-tool="highlight"] .textLayer ::selection { background: rgb(255 225 77 / .6); }
 .float-edit { position: absolute; z-index: 5; margin: 0; padding: 0 2px; border: 1px dashed #1971c2; background: rgb(255 255 255 / .85); color: #000; font-family: Helvetica, Arial, sans-serif; resize: none; overflow: hidden; outline: none; white-space: pre; color-scheme: light; }

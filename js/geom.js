@@ -44,6 +44,10 @@ export function shapeCmds(a) {
     }
     case 'highlight':
       return a.rects.flatMap((r) => rectC(r.x, r.y, r.w, r.h));
+    case 'edit': {
+      const c = editCorners(a);
+      return [['M', ...c[0]], ['L', ...c[1]], ['L', ...c[2]], ['L', ...c[3]], ['Z']];
+    }
   }
   return [];
 }
@@ -79,6 +83,17 @@ export function imageBox(a) {
   return { ang, iw, ih, cx: a.x + a.w / 2, cy: a.y + a.h / 2 };
 }
 
+// Texte modifié : (x, y) = début de la ligne de base, len = longueur d'origine, angle = sens du texte
+export const FONT_CSS = { sans: 'Helvetica, Arial, sans-serif', serif: '"Times New Roman", Times, serif', mono: '"Courier New", Courier, monospace' };
+export function editCorners(a) {
+  const pad = a.size * 0.12;
+  return [[-pad, -0.9 * a.size], [a.len + pad, -0.9 * a.size], [a.len + pad, 0.32 * a.size], [-pad, 0.32 * a.size]].map(([u, v]) => { const [dx, dy] = rotVec(u, v, a.angle || 0); return [a.x + dx, a.y + dy]; });
+}
+export function editHit(a, px, py) {
+  const [u, v] = rotVec(px - a.x, py - a.y, -(a.angle || 0));
+  return u >= -a.size * 0.2 && u <= a.len + a.size * 0.2 && v >= -a.size * 0.95 && v <= a.size * 0.35;
+}
+
 let mctx;
 export function textWidth(text, size) {
   mctx ??= document.createElement('canvas').getContext('2d');
@@ -88,5 +103,5 @@ export function textWidth(text, size) {
 
 export const TYPE_LABEL = {
   rect: 'Rectangle', ellipse: 'Ellipse', line: 'Ligne', arrow: 'Flèche', ink: 'Dessin', highlight: 'Surlignage',
-  text: 'Texte', note: 'Note', image: 'Image', redact: 'Caviardage', whiteout: 'Correcteur',
+  text: 'Texte', edit: 'Texte modifié', note: 'Note', image: 'Image', redact: 'Caviardage', whiteout: 'Correcteur',
 };

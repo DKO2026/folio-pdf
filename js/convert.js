@@ -1,16 +1,19 @@
 // Conversion du contenu textuel du PDF : Markdown, Word (.docx), Excel (.xlsx)
 // La structure (titres, paragraphes, listes, tableaux) est reconstruite à partir de la position du texte.
 import { S, pdfjs, pageText, saveFile, baseName } from './core.js';
+import { editHit } from './geom.js';
 
 // ---------- Analyse de la mise en page ----------
 async function pageLines(p) {
   const tc = await pageText(p), vp = p.proxy.getViewport({ scale: 1 });
-  const items = [];
+  const items = [], edits = p.annots.filter((a) => a.type === 'edit');
   for (const it of tc.items) {
     if (!('str' in it) || !it.str.trim()) continue;
     const tx = pdfjs.Util.transform(vp.transform, it.transform);
+    if (edits.some((a) => editHit(a, tx[4] + 0.5, tx[5] - 0.5))) continue;   // texte remplacé par une modification
     items.push({ x: tx[4], y: tx[5], w: it.width, size: Math.hypot(tx[2], tx[3]) || 10, str: it.str, ang: Math.round(Math.atan2(tx[1], tx[0]) / (Math.PI / 2)) });
   }
+  for (const a of edits) if (a.text.trim()) items.push({ x: a.x, y: a.y, w: a.len, size: a.size, str: a.text, ang: Math.round(-(a.angle || 0) / 90) });
   // texte pivoté (page scannée de travers, page paysage) : on ramène tout à l'horizontale
   const votes = new Map(); for (const it of items) votes.set(it.ang, (votes.get(it.ang) || 0) + it.str.length);
   const dom = [...votes.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || 0;

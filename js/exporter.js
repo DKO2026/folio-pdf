@@ -1,6 +1,6 @@
 // Export : assemblage du PDF final (pages, rotations, annotations, formulaires, caviardage)
 import { S, h, pdfjs, PDFLib, pageText, pageOcr, saveFile, baseName, toast, inHost } from './core.js';
-import { shapeCmds, toD, LH, NOTE, rotVec, imageBox } from './geom.js';
+import { shapeCmds, toD, LH, NOTE, rotVec, imageBox, editHit } from './geom.js';
 
 const hex = (c) => { const n = parseInt(c.slice(1), 16); return PDFLib.rgb(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255); };
 const dataURLBytes = (u) => Uint8Array.from(atob(u.split(',')[1]), (c) => c.charCodeAt(0));
@@ -75,6 +75,13 @@ export async function buildPdf(pages = S.pages, opts = {}) {
     if (!safe.has(ch)) { try { font.encodeText(ch); safe.set(ch, ch); } catch { safe.set(ch, '?'); } }
     return safe.get(ch);
   }).join('');
+  const FONTS = { sans: ['Helvetica', 'HelveticaBold', 'HelveticaOblique', 'HelveticaBoldOblique'], serif: ['TimesRoman', 'TimesRomanBold', 'TimesRomanItalic', 'TimesRomanBoldItalic'], mono: ['Courier', 'CourierBold', 'CourierOblique', 'CourierBoldOblique'] };
+  const fontCache = new Map();
+  const fontFor = async (a) => {
+    const name = (FONTS[a.font] || FONTS.sans)[(a.bold ? 1 : 0) + (a.italic ? 2 : 0)];
+    if (!fontCache.has(name)) fontCache.set(name, await out.embedFont(StandardFonts[name]));
+    return fontCache.get(name);
+  };
   const images = new Map();
   const embed = async (asset) => {
     if (!images.has(asset)) {
@@ -92,11 +99,12 @@ export async function buildPdf(pages = S.pages, opts = {}) {
     const ocr = !opts.raster && pageOcr(p);
     if (ocr?.length) {
       const { pushGraphicsState, popGraphicsState, beginText, endText, setFontAndSize, showText, setTextRenderingMode, TextRenderingMode, rotateAndSkewTextRadiansAndTranslate } = PDFLib;
-      const reds = p.annots.filter((a) => a.type === 'redact');
+      const reds = p.annots.filter((a) => a.type === 'redact'), edits = p.annots.filter((a) => a.type === 'edit');
       page.setFont(font);
       const key = page.fontKey, ops = [pushGraphicsState(), beginText(), setTextRenderingMode(TextRenderingMode.Invisible)];
       for (const w of ocr) {
         if (reds.some((r) => w.x < r.x + r.w && w.x + w.w > r.x && w.y < r.y + r.h && w.y + w.h > r.y)) continue;
+        if (edits.some((a) => editHit(a, w.x + w.w / 2, w.y + w.h / 2))) continue;
         const t = clean(w.text); if (!t.trim()) continue;
         const size = Math.max(2, Math.min(w.len / (font.widthOfTextAtSize(t, 1) || 1), w.fh * 1.6)), [x, y] = P(w.ox, w.oy);
         ops.push(setFontAndSize(key, size), rotateAndSkewTextRadiansAndTranslate(((R + w.r) * Math.PI) / 180, 0, 0, x, y), showText(font.encodeText(t + (w.eol ? '' : ' '))));
@@ -133,6 +141,12 @@ export async function buildPdf(pages = S.pages, opts = {}) {
             const [x, y] = P(a.x + d * Math.sin(th), a.y + d * Math.cos(th));
             if (line) page.drawText(line, { x, y, size: a.size, font, color: hex(a.color), opacity: op, rotate: degrees(R + (a.angle || 0)) });
           });
+          break;
+        }
+        case 'edit': {
+          path({ color: hex(a.bg), borderWidth: 0 });
+          const t = clean(a.text);
+          if (t.trim()) { const [x, y] = P(a.x, a.y); page.drawText(t, { x, y, size: a.size, font: await fontFor(a), color: hex(a.color), opacity: op, rotate: degrees(R + (a.angle || 0)) }); }
           break;
         }
         case 'note': {
