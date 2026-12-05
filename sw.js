@@ -1,5 +1,5 @@
 // Folio PDF — fonctionnement hors ligne : réseau d'abord, copie locale en secours
-const CACHE = 'folio-v11';
+const CACHE = 'folio-v12';
 const SHELL = ['./', 'index.html', 'styles.css', 'manifest.webmanifest',
   'js/main.js', 'js/core.js', 'js/viewer.js', 'js/annots.js', 'js/geom.js', 'js/sidebar.js', 'js/exporter.js', 'js/convert.js', 'js/ocr.js', 'js/textedit.js', 'js/compare.js', 'js/sign.js', 'js/assistant.js',
   'vendor/pdf.min.js', 'vendor/pdf.worker.min.js', 'vendor/pdf-lib.esm.min.js', 'vendor/pdf_viewer.css'];

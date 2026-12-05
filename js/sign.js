@@ -5,7 +5,9 @@ import { h } from './core.js';
 const SIG_HEX = 44000;   // place réservée pour la signature et son horodatage (22 000 octets)
 
 export const TSA_SERVICES = { sectigo: 'Sectigo', freetsa: 'FreeTSA', digicert: 'DigiCert' };   // services gratuits uniquement
-export const defaultRelay = () => new URL('../api/tsa', import.meta.url).href;
+// Le relais vit sur le déploiement Vercel ; les autres hébergements (GitHub Pages, version Claude) l'appellent à cette adresse.
+const RELAY = 'https://folio-pdf-three.vercel.app/api/tsa';
+export const defaultRelay = () => (/\.vercel\.app$|^localhost$/.test(location.hostname) ? new URL('../api/tsa', import.meta.url).href : RELAY);
 let loading = null;
 function forgeLib() {
   loading ??= new Promise((res, rej) => {

@@ -357,7 +357,7 @@ async function certDialog() {
   const tsaOn = h('input', { type: 'checkbox', id: 'cs-tsa', checked: !inHost && !!relaySaved }), tsaSvc = h('select', { id: 'cs-tsa-svc' }, Object.entries(TSA_SERVICES).map(([v, t]) => h('option', { value: v, text: t })));
   const tsaRelay = h('input', { type: 'text', id: 'cs-tsa-relay', value: relaySaved, placeholder: defaultRelay(), inputmode: 'url', spellcheck: 'false' });
   const tsaBox = h('div', { hidden: !tsaOn.checked }, h('div', { class: 'row' }, field('Service d\'horodatage', tsaSvc), field('Adresse du relais', tsaRelay)),
-    h('p', { style: 'margin-top:8px', text: 'Un tiers atteste la date et l\'heure de la signature ; seule une empreinte lui est envoyée, jamais le document. Les services d\'horodatage refusant les appels venant d\'un navigateur, la demande passe par un relais (fichier api/tsa.js du projet, à héberger). Laissez l\'adresse vide si Folio est servi depuis le même hébergement que son relais.' }));
+    h('p', { style: 'margin-top:8px', text: 'Un tiers atteste la date et l\'heure de la signature ; seule une empreinte lui est envoyée, jamais le document. La demande passe par le relais de Folio : laissez l\'adresse vide pour utiliser celui par défaut.' }));
   tsaOn.addEventListener('change', () => { tsaBox.hidden = !tsaOn.checked; });
   const makeBtn = h('button', { type: 'button', class: 'ghost', text: 'Je n\'ai pas de certificat : en créer un', onclick: async () => {
     const n = h('input', { type: 'text', id: 'cc-name' }), o = h('input', { type: 'text', id: 'cc-org' }), e = h('input', { type: 'text', id: 'cc-mail', inputmode: 'email' }), c = h('input', { type: 'text', id: 'cc-country', value: 'FR', maxlength: '2' });

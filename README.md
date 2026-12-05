@@ -4,7 +4,7 @@ Lecteur et éditeur de PDF qui fonctionne entièrement dans le navigateur : aucu
 
 [![Ouvrir et installer Folio PDF](https://img.shields.io/badge/Ouvrir_et_installer-Folio_PDF-0f6b4f?style=for-the-badge)](https://dko2026.github.io/folio-pdf/)
 
-**→ https://dko2026.github.io/folio-pdf/**
+**→ https://dko2026.github.io/folio-pdf/** (ou https://folio-pdf-three.vercel.app)
 
 ## Installer l'application
 
@@ -41,15 +41,11 @@ Aucune compilation. Servez le dossier avec n'importe quel serveur statique :
 
 puis ouvrez http://localhost:8765.
 
-## Horodatage certifié : déployer le relais
+## Horodatage certifié : le relais
 
 Les services d'horodatage n'acceptent pas les appels venant d'un navigateur. Le fichier `api/tsa.js` est un relais minimal : il transmet la demande d'horodatage (une empreinte de 32 octets, jamais le document) et renvoie la réponse.
 
-Pour l'activer avec Vercel :
-
-1. Sur https://vercel.com/new, importez ce dépôt et déployez-le tel quel (aucun réglage).
-2. Folio est alors servi à l'adresse du projet Vercel, et le relais à `/api/tsa` : l'horodatage y fonctionne sans rien configurer.
-3. Pour continuer à utiliser la version GitHub Pages, indiquez dans la boîte de signature l'adresse du relais : `https://<votre-projet>.vercel.app/api/tsa`.
+Il est déployé avec le projet sur Vercel : https://folio-pdf-three.vercel.app (relais à `/api/tsa`). La version GitHub Pages l'utilise par défaut ; chaque `git push` redéploie les deux hébergements.
 
 Les services proposés (Sectigo, FreeTSA, DigiCert) sont gratuits, tout comme l'hébergement du relais sur l'offre gratuite de Vercel.
 
