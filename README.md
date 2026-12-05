@@ -27,6 +27,7 @@ Une fois installée, l'application fonctionne aussi hors ligne.
 - OCR : reconnaissance du texte des pages scannées (français, anglais, espagnol, allemand, italien, portugais, néerlandais, polonais, russe, arabe, chinois simplifié, japonais), avec redressement des pages de travers ; le PDF enregistré devient cherchable
 - Comparaison de deux PDF : différences de texte mot à mot et différences visuelles (images, tracés, mise en forme), vue côte à côte, liste des changements, rapport exportable
 - Caviardage réel : le contenu masqué est supprimé du fichier enregistré
+- Signature numérique avec certificat (.p12/.pfx, PKCS#7 SHA-256), mention visible facultative, création d'un certificat auto-signé
 - Protection par mot de passe à l'export (chiffrement AES 256 bits) ; les PDF protégés s'ouvrent avec leur mot de passe et restent modifiables
 - Export : PDF (standard ou aplati en images), Word, Excel, Markdown, texte, PNG
 

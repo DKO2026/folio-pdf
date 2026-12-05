@@ -197,6 +197,11 @@ export async function buildPdf(pages = S.pages, opts = {}) {
   out.setProducer('Folio PDF'); out.setModificationDate(new Date());
   if (opts.password) out.encrypt({ userPassword: opts.password, ownerPassword: opts.password,
     permissions: { printing: 'highResolution', modifying: true, copying: true, annotating: true, fillingForms: true, contentAccessibility: true, documentAssembly: true } });
+  if (opts.sign) {   // signature numérique : dernière opération, sur les octets définitifs
+    const { addPlaceholder, signBytes } = await import('./sign.js');
+    await addPlaceholder(out, outPages[opts.sign.page === 'first' ? 0 : outPages.length - 1].page, opts.sign, PDFLib);
+    return signBytes(await out.save({ useObjectStreams: false }), opts.sign);
+  }
   return out.save();
 }
 

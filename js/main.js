@@ -326,12 +326,13 @@ async function metaDialog() {
   if (ok) { S.meta = { title: t.value, author: a.value, subject: s.value, keywords: k.value }; S.dirty = true; toast('Propriétés mises à jour', 'ok'); }
 }
 
-const pdfName = () => (S.name.trim() || 'document').replace(/\.pdf$/i, '') + '.pdf';
+const pdfName = (suffix = '') => (S.name.trim() || 'document').replace(/\.pdf$/i, '') + suffix + '.pdf';
 async function save(opts) {
   await busy('Préparation du PDF', async () => {
     const hasRedact = S.pages.some((p) => p.annots.some((a) => a.type === 'redact'));
     const bytes = await buildPdf(S.pages, opts);
-    const okSave = await saveFile(new Blob([bytes], { type: 'application/pdf' }), pdfName());
+    const okSave = await saveFile(new Blob([bytes], { type: 'application/pdf' }), pdfName(opts?.suffix));
+    if (okSave && opts?.sign) toast('Document signé par ' + opts.sign.cert.name + '. Ne le modifiez plus : toute modification invaliderait la signature.', 'ok');
     if (okSave && opts?.password) toast('PDF protégé par mot de passe.', 'ok');
     if (okSave && exportInfo.ocrSkipped) toast(`${exportInfo.ocrSkipped} mots reconnus par OCR n'ont pas pu être inscrits dans le PDF (écriture sans police intégrable).`);
     if (okSave) { S.dirty = false; if (hasRedact) toast('Les zones caviardées ont été supprimées du fichier (pages concernées converties en image).', 'ok'); }
@@ -341,6 +342,47 @@ async function convertTo(format) {
   await busy('Conversion en ' + FORMATS[format], async () => {
     if ((await convert(format)) === false) toast('Ce document ne contient pas de texte à convertir. S\'il est scanné, lancez d\'abord « OCR » dans la barre d\'outils.', 'error');
   });
+}
+async function certDialog() {
+  const { openCertificate, createCertificate } = await import('./sign.js');
+  let p12 = null;
+  const fileIn = h('input', { type: 'file', id: 'cs-file', accept: '.p12,.pfx,application/x-pkcs12' }), pw = h('input', { type: 'password', id: 'cs-pw', autocomplete: 'off' });
+  const status = h('p', { id: 'cs-status', text: 'Aucun certificat chargé.' });
+  fileIn.addEventListener('change', async () => { if (fileIn.files[0]) { p12 = new Uint8Array(await fileIn.files[0].arrayBuffer()); status.textContent = 'Certificat chargé : ' + fileIn.files[0].name; } });
+  const reason = h('input', { type: 'text', id: 'cs-reason', placeholder: 'par exemple : Approbation du rapport' }), loc = h('input', { type: 'text', id: 'cs-loc', placeholder: 'par exemple : Lyon' });
+  const visible = h('input', { type: 'checkbox', id: 'cs-visible', checked: true });
+  const where = h('select', { id: 'cs-where' }, [['last-left', 'Dernière page, en bas à gauche'], ['last-right', 'Dernière page, en bas à droite'], ['first-left', 'Première page, en bas à gauche'], ['first-right', 'Première page, en bas à droite']].map(([v, t]) => h('option', { value: v, text: t })));
+  const makeBtn = h('button', { type: 'button', class: 'ghost', text: 'Je n\'ai pas de certificat : en créer un', onclick: async () => {
+    const n = h('input', { type: 'text', id: 'cc-name' }), o = h('input', { type: 'text', id: 'cc-org' }), e = h('input', { type: 'text', id: 'cc-mail', inputmode: 'email' }), c = h('input', { type: 'text', id: 'cc-country', value: 'FR', maxlength: '2' });
+    const p1 = h('input', { type: 'password', id: 'cc-pw', autocomplete: 'new-password' }), p2 = h('input', { type: 'password', id: 'cc-pw2', autocomplete: 'new-password' });
+    const made = await dialog({ title: 'Créer un certificat personnel', ok: 'Créer et télécharger',
+      body: [h('p', { text: 'Un certificat auto-signé prouve que le document n\'a pas été modifié après signature, mais votre identité n\'est attestée par aucun tiers : les lecteurs PDF afficheront « validité inconnue » tant que le destinataire ne vous a pas ajouté à ses identités de confiance.' }),
+        field('Nom et prénom', n), h('div', { class: 'row' }, field('Organisation (facultatif)', o), field('Pays', c)), field('Adresse e-mail (facultatif)', e),
+        h('div', { class: 'row' }, field('Mot de passe du certificat', p1), field('Confirmer', p2))],
+      onOk: async () => {
+        if (!n.value.trim()) { toast('Indiquez votre nom.', 'error'); return false; }
+        if (p1.value.length < 4 || p1.value !== p2.value) { toast('Choisissez un mot de passe d\'au moins 4 caractères, saisi deux fois à l\'identique.', 'error'); return false; }
+        return (await busy('Création du certificat', () => createCertificate({ name: n.value.trim(), org: o.value.trim(), email: e.value.trim(), country: c.value.trim(), password: p1.value }))) || false;
+      } });
+    if (!(made instanceof Uint8Array)) return;
+    p12 = made; pw.value = p1.value; status.textContent = 'Certificat créé pour ' + n.value.trim() + ' (valable 3 ans).';
+    await saveFile(new Blob([made], { type: 'application/x-pkcs12' }), 'certificat-' + n.value.trim().replace(/[^\p{L}\p{N}]+/gu, '-') + '.p12');
+    toast('Conservez ce fichier .p12 et son mot de passe : ils vous serviront pour les prochaines signatures.');
+  } });
+  const res = await dialog({ title: 'Signer avec un certificat', ok: 'Signer et enregistrer',
+    body: [h('p', { text: 'La signature numérique scelle le document : toute modification ultérieure est détectée par les lecteurs PDF. Votre certificat et sa clé restent sur cet appareil.' }),
+      field('Certificat (.p12 ou .pfx)', fileIn), status, field('Mot de passe du certificat', pw), makeBtn,
+      h('div', { class: 'row' }, field('Motif (facultatif)', reason), field('Lieu (facultatif)', loc)),
+      h('label', { class: 'pg' }, visible, h('span', { text: 'Afficher une mention de signature sur le document' })), field('Emplacement de la mention', where),
+      h('p', { text: 'Niveau juridique : la valeur de la signature dépend du certificat. Avec un certificat délivré par un prestataire reconnu, c\'est une signature avancée. Une signature « qualifiée » au sens du règlement eIDAS exige un dispositif certifié (carte, clé ou service distant) que Folio ne peut pas piloter.' })],
+    onOk: async () => {
+      if (!p12) { toast('Chargez un certificat .p12 ou créez-en un.', 'error'); return false; }
+      try { return await openCertificate(p12, pw.value); } catch (e) { toast(e.message, 'error'); return false; }
+    } });
+  if (!res || !res.cert) return;
+  if (res.expired) toast('Attention : ce certificat a expiré le ' + res.notAfter.toLocaleDateString('fr-FR') + '. La signature sera signalée comme non valide.', 'error');
+  const [pg, corner] = where.value.split('-');
+  await save({ sign: { cert: res, reason: reason.value.trim(), location: loc.value.trim(), visible: visible.checked, page: pg, corner, date: new Date() }, suffix: '-signé' });
 }
 async function exportDialog() {
   const mode = h('select', { id: 'ex-mode' },
@@ -480,7 +522,8 @@ const CMDS = [
   { id: 't-arrow', label: 'Outil : flèche', key: 'A', run: tool('arrow') }, { id: 't-whiteout', label: 'Outil : correcteur blanc', run: tool('whiteout') },
   { id: 't-redact', label: 'Outil : caviarder', run: tool('redact') },
   { id: 'ocr', label: 'Reconnaître le texte des pages scannées (OCR)…', run: ocrDialog },
-  { id: 'sign', label: 'Signer…', run: signDialog }, { id: 'stamp', label: 'Apposer un tampon…', run: stampDialog },
+  { id: 'sign', label: 'Signer… (signature manuscrite)', run: signDialog },
+  { id: 'certsign', label: 'Signer avec un certificat (signature numérique)…', run: certDialog }, { id: 'stamp', label: 'Apposer un tampon…', run: stampDialog },
   { id: 'image', label: 'Insérer une image…', run: () => $('#file-image').click() },
   { id: 'delete', label: 'Supprimer l\'annotation sélectionnée', key: 'Suppr', run: deleteSelected },
   { id: 'dup-annot', label: 'Dupliquer l\'annotation sélectionnée', key: 'Ctrl+D', run: duplicateSelected },
@@ -509,7 +552,7 @@ const run = (id) => { const c = cmd(id); if (c) Promise.resolve(c.run()).catch((
 function moreMenu() {
   const m = $('#menu');
   if (!m.hidden) { m.hidden = true; return; }
-  const ids = ['export', 'export-docx', 'export-xlsx', 'export-md', '-', 'ocr', 'compare', 'split', 'insert-files', '-', 'watermark', 'number', 'meta', '-', 'export-text', 'export-png', '-', 'read', 'night', 'theme', 'fullscreen', '-', 'install', 'shortcuts'];
+  const ids = ['certsign', '-', 'export', 'export-docx', 'export-xlsx', 'export-md', '-', 'ocr', 'compare', 'split', 'insert-files', '-', 'watermark', 'number', 'meta', '-', 'export-text', 'export-png', '-', 'read', 'night', 'theme', 'fullscreen', '-', 'install', 'shortcuts'];
   m.replaceChildren(...ids.map((id) => id === '-' ? h('hr') : h('button', { onclick: () => { m.hidden = true; run(id); } }, cmd(id).label, cmd(id).key ? h('kbd', { text: cmd(id).key }) : null)));
   m.hidden = false;
   const r = $('#btn-more').getBoundingClientRect();
