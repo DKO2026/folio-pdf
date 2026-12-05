@@ -230,6 +230,18 @@ dialog h2 { margin: 0; padding: 18px 20px 4px; font: 600 18px/1.25 var(--font-ui
 .cpage .cnum { position: absolute; right: 6px; bottom: 4px; font: 11px var(--font-mono); color: #868e96; background: rgb(255 255 255 / .8); padding: 0 4px; border-radius: 3px; }
 #cmp-a polygon { fill: #fa5252; fill-opacity: .32; } #cmp-b polygon { fill: #40c057; fill-opacity: .34; }
 #compare polygon.cur { fill-opacity: .55; stroke: #1971c2; stroke-width: 1.2; }
+#compare svg rect { fill: rgb(214 51 108 / .10); stroke: #d6336c; stroke-width: 1.6; vector-effect: non-scaling-stroke; display: none; }
+#compare.visual svg rect { display: inline; } #compare.visual polygon { display: none; }
+#compare svg rect.cur { fill: rgb(25 113 194 / .16); stroke: #1971c2; stroke-width: 2.4; }
+.cseg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.cseg button { height: 28px; border-radius: 0; font-size: 13px; padding: 0 12px; }
+.cseg button.on { background: var(--marker); color: var(--marker-ink); }
+.cchips { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.cvis-chip { background: #fcc2d7; color: #7a1035; }
+.citem.vis { border-left-color: #d6336c; }
+.cthumbs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 5px; align-items: start; }
+.cthumbs img { max-width: 100%; border: 1px solid var(--line); background: #fff; display: block; }
+
 .clist { overflow-y: auto; background: var(--surface); padding: 6px; display: flex; flex-direction: column; gap: 2px; }
 .citem { height: auto; white-space: normal; text-align: left; display: block; padding: 7px 8px; font-weight: 400; width: 100%; flex: none; border-left: 3px solid transparent; border-radius: 4px; }
 .citem.del { border-left-color: #fa5252; } .citem.ins { border-left-color: #40c057; } .citem.mod { border-left-color: #f59f00; }
