@@ -606,7 +606,34 @@ function drawIcon() {
   return c.toDataURL('image/png');
 }
 let deskApi = null, deskState = 'loading', inApp = false;
+let pwaPrompt = null;
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+function initPwa() {
+  if (inHost || !('serviceWorker' in navigator) || !(location.protocol === 'https:' || location.hostname === 'localhost')) return;
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+  const btn = h('button', { class: 'ghost', id: 'btn-install-pwa', text: 'Installer', hidden: true, onclick: () => installApp() });
+  $('#topbar .group.end').prepend(btn);
+  addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); pwaPrompt = e; btn.hidden = false; });
+  addEventListener('appinstalled', () => { pwaPrompt = null; btn.hidden = true; toast('Folio est installé sur cet appareil.', 'ok'); });
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (ios && !standalone()) btn.hidden = false;
+  // fichiers PDF ouverts depuis le système (application installée)
+  if ('launchQueue' in window) window.launchQueue.setConsumer(async (params) => {
+    const files = await Promise.all((params.files || []).map((f) => f.getFile()));
+    if (files.length) setTimeout(() => requestOpen(files), 1500);
+  });
+}
 function installApp() {
+  if (!inHost) {
+    if (standalone()) { toast('Folio est déjà installé : vous êtes dans l\'application.'); return; }
+    if (pwaPrompt) { pwaPrompt.prompt(); pwaPrompt.userChoice.finally(() => { pwaPrompt = null; }); return; }
+    dialog({ title: 'Installer Folio', ok: 'Compris', cancel: null, body: h('div', { class: 'keys' },
+      h('b', { text: 'iPhone, iPad' }), h('span', { text: 'Dans Safari : bouton Partager, puis « Sur l\'écran d\'accueil ».' }),
+      h('b', { text: 'Chrome, Edge' }), h('span', { text: 'Icône d\'installation à droite de la barre d\'adresse, ou menu ⋮ puis « Installer Folio PDF ».' }),
+      h('b', { text: 'Safari (Mac)' }), h('span', { text: 'Menu Fichier, puis « Ajouter au Dock ».' }),
+      h('b', { text: 'Firefox' }), h('span', { text: 'L\'installation n\'y est pas proposée : utilisez Chrome, Edge ou Safari.' })) });
+    return;
+  }
   if (inApp) { toast('Vous êtes déjà dans l\'application installée.'); return; }
   const open = deskState === 'installed' && deskApi?.install?.open;
   if (open || deskState === 'available') {
@@ -643,3 +670,4 @@ async function initDesktop() {
   try { offer(await desktop.install?.state()); } catch { deskState = 'unavailable'; }
 }
 initDesktop();
+initPwa();

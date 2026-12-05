@@ -2,6 +2,21 @@
 
 Lecteur et éditeur de PDF qui fonctionne entièrement dans le navigateur : aucun fichier n'est envoyé sur un serveur.
 
+[![Ouvrir et installer Folio PDF](https://img.shields.io/badge/Ouvrir_et_installer-Folio_PDF-0f6b4f?style=for-the-badge)](https://dko2026.github.io/folio-pdf/)
+
+**→ https://dko2026.github.io/folio-pdf/**
+
+## Installer l'application
+
+Ouvrez le lien ci-dessus, puis :
+
+- **Ordinateur (Chrome, Edge)** : cliquez sur le bouton « Installer » en haut à droite de Folio, ou sur l'icône d'installation dans la barre d'adresse. Folio s'ajoute à vos applications, avec sa propre fenêtre et son icône.
+- **Mac (Safari)** : menu Fichier → « Ajouter au Dock ».
+- **iPhone, iPad** : dans Safari, bouton Partager → « Sur l'écran d'accueil ».
+- **Android** : menu ⋮ → « Installer l'application ».
+
+Une fois installée, l'application fonctionne aussi hors ligne.
+
 ## Fonctions
 
 - Lecture : défilement continu, zoom, recherche, signets, miniatures
