@@ -25,6 +25,7 @@ Une fois installée, l'application fonctionne aussi hors ligne.
 - Formulaires PDF : remplissage, valeurs conservées à l'enregistrement
 - Pages : réordonner, pivoter, dupliquer, supprimer, extraire, fusionner, diviser
 - OCR : reconnaissance du texte des pages scannées (français, anglais, espagnol, allemand, italien, portugais, néerlandais, polonais, russe, arabe, chinois simplifié, japonais), avec redressement des pages de travers ; le PDF enregistré devient cherchable
+- Comparaison de deux PDF : différences de texte mot à mot, vue côte à côte, liste des changements, rapport exportable
 - Caviardage réel : le contenu masqué est supprimé du fichier enregistré
 - Protection par mot de passe à l'export (chiffrement AES 256 bits) ; les PDF protégés s'ouvrent avec leur mot de passe et restent modifiables
 - Export : PDF (standard ou aplati en images), Word, Excel, Markdown, texte, PNG

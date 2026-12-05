@@ -7,6 +7,7 @@ import { initSidebar, renderThumbs, targets, rotatePages, deletePages, duplicate
 import { buildPdf, exportText, exportPng, printPdf, parseRanges } from './exporter.js';
 import { textWidth, LH, d2b, dispSize } from './geom.js';
 import { convert, FORMATS } from './convert.js';
+import { compareWith } from './compare.js';
 import { recognizePages, textLength, ocrAvailable, OCR_LANGS } from './ocr.js';
 import { info as exportInfo } from './exporter.js';
 import { refreshPages } from './viewer.js';
@@ -489,6 +490,7 @@ const CMDS = [
   { id: 'extract', label: 'Extraire les pages dans un nouveau PDF', run: extractPages }, { id: 'insert-blank', label: 'Insérer une page vierge', run: insertBlank },
   { id: 'insert-files', label: 'Ajouter des PDF ou des images (fusionner)…', run: () => $('#file-insert').click() },
   { id: 'split', label: 'Diviser le document…', run: splitDialog },
+  { id: 'compare', label: 'Comparer avec un autre PDF…', run: () => $('#file-compare').click() },
   { id: 'watermark', label: 'Ajouter un filigrane…', run: watermarkDialog }, { id: 'number', label: 'Numéroter les pages…', run: numberDialog },
   { id: 'meta', label: 'Propriétés du document…', run: metaDialog },
   { id: 'export-text', label: 'Exporter le texte (.txt)', run: () => busy('Extraction du texte', exportText) },
@@ -507,7 +509,7 @@ const run = (id) => { const c = cmd(id); if (c) Promise.resolve(c.run()).catch((
 function moreMenu() {
   const m = $('#menu');
   if (!m.hidden) { m.hidden = true; return; }
-  const ids = ['export', 'export-docx', 'export-xlsx', 'export-md', '-', 'ocr', 'split', 'insert-files', '-', 'watermark', 'number', 'meta', '-', 'export-text', 'export-png', '-', 'read', 'night', 'theme', 'fullscreen', '-', 'install', 'shortcuts'];
+  const ids = ['export', 'export-docx', 'export-xlsx', 'export-md', '-', 'ocr', 'compare', 'split', 'insert-files', '-', 'watermark', 'number', 'meta', '-', 'export-text', 'export-png', '-', 'read', 'night', 'theme', 'fullscreen', '-', 'install', 'shortcuts'];
   m.replaceChildren(...ids.map((id) => id === '-' ? h('hr') : h('button', { onclick: () => { m.hidden = true; run(id); } }, cmd(id).label, cmd(id).key ? h('kbd', { text: cmd(id).key }) : null)));
   m.hidden = false;
   const r = $('#btn-more').getBoundingClientRect();
@@ -588,6 +590,7 @@ function init() {
 
   // fichiers
   $('#file-open').addEventListener('change', (e) => { requestOpen(e.target.files); e.target.value = ''; });
+  $('#file-compare').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) compareWith(f); });
   $('#file-insert').addEventListener('change', (e) => { insertFiles([...e.target.files]); e.target.value = ''; });
   $('#file-image').addEventListener('change', async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) placeImage(await fileToDataURL(f), 240).catch(() => toast('Image illisible.', 'error')); });
   let depth = 0; const dz = $('#dropzone'), hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
