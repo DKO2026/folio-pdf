@@ -8,6 +8,7 @@ import { buildPdf, exportText, exportPng, printPdf, parseRanges } from './export
 import { textWidth, LH, d2b, dispSize } from './geom.js';
 import { convert, FORMATS } from './convert.js';
 import { compareWith } from './compare.js';
+import { toggle as toggleAssistant } from './assistant.js';
 import { recognizePages, textLength, ocrAvailable, OCR_LANGS } from './ocr.js';
 import { info as exportInfo } from './exporter.js';
 import { refreshPages } from './viewer.js';
@@ -31,7 +32,7 @@ const ICONS = {
   more: 'M5 12h.01M12 12h.01M19 12h.01', command: 'M4 7h16M4 12h10M4 17h13',
   rotl: 'M4 4v6h6M4.6 10A8 8 0 1 1 6 17', rotr: 'M20 4v6h-6M19.4 10A8 8 0 1 0 18 17',
   trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6', copy: 'M8 8h12v12H8zM16 8V4H4v12h4',
-  plus: 'M12 5v14M5 12h14', edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4M13 20h7', ocr: 'M4 8V5h3M20 8V5h-3M4 16v3h3M20 16v3h-3M8 12h8M8 9h5M8 15h6', extract: 'M12 14V3m0 0L8 7m4-4l4 4M5 13v7h14v-7', blank: 'M7 3h7l5 5v13H7zM14 3v5h5',
+  plus: 'M12 5v14M5 12h14', spark: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z', edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4M13 20h7', ocr: 'M4 8V5h3M20 8V5h-3M4 16v3h3M20 16v3h-3M8 12h8M8 9h5M8 15h6', extract: 'M12 14V3m0 0L8 7m4-4l4 4M5 13v7h14v-7', blank: 'M7 3h7l5 5v13H7zM14 3v5h5',
 };
 const icon = (name) => {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -547,6 +548,7 @@ const CMDS = [
   { id: 'extract', label: 'Extraire les pages dans un nouveau PDF', run: extractPages }, { id: 'insert-blank', label: 'Insérer une page vierge', run: insertBlank },
   { id: 'insert-files', label: 'Ajouter des PDF ou des images (fusionner)…', run: () => $('#file-insert').click() },
   { id: 'split', label: 'Diviser le document…', run: splitDialog },
+  { id: 'assistant', label: 'Assistant : résumer le document, poser une question', key: 'I', run: () => toggleAssistant() },
   { id: 'compare', label: 'Comparer avec un autre PDF…', run: () => $('#file-compare').click() },
   { id: 'watermark', label: 'Ajouter un filigrane…', run: watermarkDialog }, { id: 'number', label: 'Numéroter les pages…', run: numberDialog },
   { id: 'meta', label: 'Propriétés du document…', run: metaDialog },
@@ -705,7 +707,7 @@ function init() {
     if (e.key === 'Delete' || e.key === 'Backspace') { if (deleteSelected()) e.preventDefault(); else if (document.body.classList.contains('organize') && S.selPages.size) deletePages(); return; }
     if (e.key === 'Escape') { $('#menu').hidden = true; if (S.sel) select(null); else if (S.tool !== 'select') setTool('select'); else if (document.body.classList.contains('organize')) run('organize'); return; }
     if (e.key.startsWith('Arrow') && S.sel) { const d = e.shiftKey ? 10 : 1, v = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, -d], ArrowDown: [0, d] }[e.key]; if (nudge(...v)) e.preventDefault(); return; }
-    const keys = { v: 't-select', e: 't-edit', h: 't-highlight', t: 't-text', n: 't-note', d: 't-ink', r: 't-rect', o: 't-ellipse', l: 't-line', a: 't-arrow', g: 'organize', '+': 'zoomin', '=': 'zoomin', '-': 'zoomout', '?': 'shortcuts' };
+    const keys = { i: 'assistant', v: 't-select', e: 't-edit', h: 't-highlight', t: 't-text', n: 't-note', d: 't-ink', r: 't-rect', o: 't-ellipse', l: 't-line', a: 't-arrow', g: 'organize', '+': 'zoomin', '=': 'zoomin', '-': 'zoomout', '?': 'shortcuts' };
     if (keys[k]) { e.preventDefault(); run(keys[k]); }
   });
   addEventListener('beforeunload', (e) => { if (S.dirty && !S.sample && !inHost) e.preventDefault(); });

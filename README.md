@@ -25,6 +25,7 @@ Une fois installée, l'application fonctionne aussi hors ligne.
 - Formulaires PDF : remplissage, valeurs conservées à l'enregistrement
 - Pages : réordonner, pivoter, dupliquer, supprimer, extraire, fusionner, diviser
 - OCR : reconnaissance du texte des pages scannées (français, anglais, espagnol, allemand, italien, portugais, néerlandais, polonais, russe, arabe, chinois simplifié, japonais), avec redressement des pages de travers ; le PDF enregistré devient cherchable
+- Assistant (français, anglais) : résumé du document et réponses à des questions avec renvoi aux pages ; analyse rapide par extraction, ou IA open source exécutée sur l'appareil (WebLLM : Qwen2.5, Phi-3.5), sans envoi du document
 - Comparaison de deux PDF : différences de texte mot à mot et différences visuelles (images, tracés, mise en forme), vue côte à côte, liste des changements, rapport exportable
 - Caviardage réel : le contenu masqué est supprimé du fichier enregistré
 - Signature numérique avec certificat (.p12/.pfx, PKCS#7 SHA-256), mention visible facultative, création d'un certificat auto-signé
@@ -63,6 +64,9 @@ Les services proposés (Sectigo, FreeTSA, DigiCert) sont gratuits, tout comme l'
 - `js/exporter.js` : assemblage du PDF final
 - `js/convert.js` : conversion Word, Excel, Markdown
 - `js/ocr.js` : reconnaissance de texte (Tesseract, exécuté localement)
+- `js/assistant.js` : assistant (extraction, et modèles open source via WebGPU)
+- `js/compare.js` : comparaison de documents
+- `js/sign.js` : signature numérique et horodatage
 - `js/main.js` : commandes, dialogues, raccourcis
 - `vendor/` : pdf.js (affichage), pdf-lib (écriture) et tesseract.js (OCR), copiés depuis npm
 

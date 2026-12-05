@@ -252,7 +252,35 @@ dialog h2 { margin: 0; padding: 18px 20px 4px; font: 600 18px/1.25 var(--font-ui
 .cdel { color: var(--danger); text-decoration: line-through; } .cins { color: var(--ok); }
 @media (max-width: 900px) { .cbody { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 34%; } .clist { grid-column: 1 / -1; border-top: 1px solid var(--line); } }
 
+
+/* ---------- assistant ---------- */
+#assistant { width: 370px; flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--surface); border-left: 1px solid var(--line); }
+#assistant .grow { flex: 1; }
+.ai-head { display: flex; align-items: center; padding: 8px 10px 8px 14px; border-bottom: 1px solid var(--line); }
+.ai-head button { font-size: 18px; }
+.ai-conf { display: flex; flex-direction: column; gap: 6px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.ai-conf select { width: 100%; height: 30px; }
+.ai-note { margin: 0; font-size: 12px; line-height: 1.4; color: var(--muted); }
+#ai-status { color: var(--accent); font-weight: 600; }
+#ai-log { flex: 1; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+#ai-log:empty::before { content: "Demandez un résumé du document ouvert, ou posez une question précise : l'assistant répond à partir du texte et indique les pages."; color: var(--muted); font-size: 13px; }
+.ai-msg { max-width: 100%; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+.ai-msg.user { align-self: flex-end; max-width: 88%; background: var(--marker); color: var(--marker-ink); padding: 7px 11px; border-radius: 12px 12px 3px 12px; }
+.ai-msg.bot { background: var(--raised); border: 1px solid var(--line); padding: 9px 12px; border-radius: 3px 12px 12px 12px; }
+.ai-body p { margin: 0 0 7px; } .ai-body p:last-child { margin-bottom: 0; }
+.ai-body ul { margin: 4px 0 8px; padding-left: 18px; } .ai-body li { margin-bottom: 5px; }
+.pgchip { display: inline-flex; height: 19px; padding: 0 6px; margin: 0 2px; font: 600 11px var(--font-mono); border-radius: 4px; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); vertical-align: baseline; }
+.pgchip:hover { background: var(--accent); color: var(--accent-ink); }
+.ai-input { border-top: 1px solid var(--line); padding: 8px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
+.ai-actions { display: flex; gap: 6px; align-items: center; }
+.ai-row { display: flex; gap: 8px; align-items: flex-end; }
+.ai-row textarea { flex: 1; min-width: 0; resize: none; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); padding: 7px 9px; font-size: 14px; line-height: 1.35; }
+.ai-row textarea:focus { outline: none; border-color: var(--accent); }
+body.with-assistant #btn-assistant { background: var(--marker); color: var(--marker-ink); }
+body.organize #assistant { display: none; }
+
 @media (max-width: 760px) {
+  #assistant { position: fixed; inset: 0; width: auto; z-index: 25; }
   #sidebar { display: none; } body.organize #sidebar { display: flex; }
   .docname, #btn-organize span { display: none; }
   .tools button:not(.icon) { width: 32px; padding: 0; justify-content: center; font-size: 0; gap: 0; }
