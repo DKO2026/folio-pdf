@@ -7,6 +7,9 @@ import { initSidebar, renderThumbs, targets, rotatePages, deletePages, duplicate
 import { buildPdf, exportText, exportPng, printPdf, parseRanges } from './exporter.js';
 import { textWidth, LH, d2b, dispSize } from './geom.js';
 import { convert, FORMATS } from './convert.js';
+import { recognizePages, textLength, ocrAvailable, OCR_LANGS } from './ocr.js';
+import { refreshPages } from './viewer.js';
+import { pageOcr } from './core.js';
 
 // ---------- Icônes ----------
 const ICONS = {
@@ -26,7 +29,7 @@ const ICONS = {
   more: 'M5 12h.01M12 12h.01M19 12h.01', command: 'M4 7h16M4 12h10M4 17h13',
   rotl: 'M4 4v6h6M4.6 10A8 8 0 1 1 6 17', rotr: 'M20 4v6h-6M19.4 10A8 8 0 1 0 18 17',
   trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6', copy: 'M8 8h12v12H8zM16 8V4H4v12h4',
-  plus: 'M12 5v14M5 12h14', extract: 'M12 14V3m0 0L8 7m4-4l4 4M5 13v7h14v-7', blank: 'M7 3h7l5 5v13H7zM14 3v5h5',
+  plus: 'M12 5v14M5 12h14', ocr: 'M4 8V5h3M20 8V5h-3M4 16v3h3M20 16v3h-3M8 12h8M8 9h5M8 15h6', extract: 'M12 14V3m0 0L8 7m4-4l4 4M5 13v7h14v-7', blank: 'M7 3h7l5 5v13H7zM14 3v5h5',
 };
 const icon = (name) => {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -94,6 +97,11 @@ async function adopt(src, name, sample) {
   $('#viewer').scrollTop = 0;
   $('#docname').value = S.name; $('#sample-chip').hidden = !sample;
   rebuild(false); renderThumbs(); emit('doc'); emit('annots-edited'); emit('page', 0);
+  if (!sample) (async () => {
+    const first = S.pages.slice(0, 3); let n = 0;
+    for (const p of first) n += await textLength(p);
+    if (n === 0 && S.pages[0] === first[0]) toast('Ce document semble scanné : cliquez sur « OCR » pour rendre son texte sélectionnable et cherchable.');
+  })();
 }
 async function requestOpen(files) {
   files = [...files]; if (!files.length) return;
@@ -327,7 +335,7 @@ async function save(opts) {
 }
 async function convertTo(format) {
   await busy('Conversion en ' + FORMATS[format], async () => {
-    if ((await convert(format)) === false) toast('Ce document ne contient pas de texte à convertir (pages scannées ?). Folio ne fait pas de reconnaissance de caractères.', 'error');
+    if ((await convert(format)) === false) toast('Ce document ne contient pas de texte à convertir. S\'il est scanné, lancez d\'abord « OCR » dans la barre d\'outils.', 'error');
   });
 }
 async function exportDialog() {
@@ -369,6 +377,42 @@ async function splitDialog() {
       if (!okSave) break;
       await new Promise((r) => setTimeout(r, 350));
     }
+  });
+}
+
+async function ocrDialog() {
+  if (!ocrAvailable()) {
+    dialog({ title: 'Reconnaissance de texte (OCR)', ok: 'Compris', cancel: null, body: [
+      h('p', { text: 'Le moteur de reconnaissance ne peut pas être chargé dans cette vue. Il est disponible dans la version web et dans l\'application installée :' }),
+      h('p', null, h('a', { href: 'https://dko2026.github.io/folio-pdf/', target: '_blank', rel: 'noopener', text: 'https://dko2026.github.io/folio-pdf/' }))] });
+    return;
+  }
+  const scope = h('select', { id: 'ocr-scope' }, h('option', { value: 'scan', text: 'Toutes les pages sans texte' }), h('option', { value: 'sel', text: 'Pages sélectionnées (ou page courante)' }));
+  const lang = h('select', { id: 'ocr-lang' }, Object.entries(OCR_LANGS).map(([v, t]) => h('option', { value: v, text: t, selected: v === 'fra+eng' })));
+  const ok = await dialog({ title: 'Reconnaître le texte (OCR)', ok: 'Lancer la reconnaissance',
+    body: [h('p', { text: 'Le texte des pages scannées devient sélectionnable, cherchable, surlignable et exportable. Tout se passe sur votre appareil ; comptez quelques secondes par page.' }),
+      h('div', { class: 'row' }, field('Pages', scope), field('Langue du document', lang))] });
+  if (!ok) return;
+  const cand = [...new Map((scope.value === 'sel' ? targets() : S.pages).map((p) => [p.proxy, p])).values()], todo = [];
+  let skipped = 0;
+  for (const p of cand) { if (pageOcr(p) ? scope.value === 'sel' : (await textLength(p)) < 10) todo.push(p); else skipped++; }
+  if (!todo.length) { toast(scope.value === 'scan' ? 'Toutes les pages contiennent déjà du texte : rien à reconnaître.' : 'Ces pages contiennent déjà du texte : rien à reconnaître.'); return; }
+  let stop = false;
+  const stopBtn = h('button', { class: 'sm', id: 'ocr-stop', text: 'Arrêter', style: 'color:inherit;border-color:currentColor', onclick: () => { stop = true; stopBtn.disabled = true; } });
+  await busy('Reconnaissance du texte', async () => {
+    $('#busy').append(stopBtn);
+    try {
+      const r = await recognizePages(todo, lang.value, (i, n, f) => { $('#busy-label').textContent = `Reconnaissance du texte : page ${i + 1} sur ${n}` + (f ? ` (${Math.round(f * 100)} %)` : ''); }, () => stop);
+      const same = new Set(todo.map((p) => p.proxy));
+      if (r.rotated.length) {   // pages scannées de travers : redressées (annulable)
+        pushUndo();
+        for (const { p, r: rot } of r.rotated) for (const q of S.pages) if (q.proxy === p.proxy) q.rot = rot;
+        emit('structure');
+      } else refreshPages(S.pages.filter((p) => same.has(p.proxy)));
+      if (search.query) runSearch(search.query);
+      if (r.done) S.dirty = true;
+      toast(`${r.done} page${r.done > 1 ? 's' : ''} reconnue${r.done > 1 ? 's' : ''}, ${r.words} mots.` + (skipped ? ` ${skipped} page${skipped > 1 ? 's' : ''} déjà textuelle${skipped > 1 ? 's' : ''} ignorée${skipped > 1 ? 's' : ''}.` : '') + (r.rotated.length ? ` ${r.rotated.length} page${r.rotated.length > 1 ? 's' : ''} redressée${r.rotated.length > 1 ? 's' : ''}.` : '') + (stop ? ' Arrêté avant la fin.' : ''), r.words ? 'ok' : '');
+    } finally { stopBtn.remove(); }
   });
 }
 
@@ -415,6 +459,7 @@ const CMDS = [
   { id: 't-ellipse', label: 'Outil : ellipse', key: 'O', run: tool('ellipse') }, { id: 't-line', label: 'Outil : ligne', key: 'L', run: tool('line') },
   { id: 't-arrow', label: 'Outil : flèche', key: 'A', run: tool('arrow') }, { id: 't-whiteout', label: 'Outil : correcteur blanc', run: tool('whiteout') },
   { id: 't-redact', label: 'Outil : caviarder', run: tool('redact') },
+  { id: 'ocr', label: 'Reconnaître le texte des pages scannées (OCR)…', run: ocrDialog },
   { id: 'sign', label: 'Signer…', run: signDialog }, { id: 'stamp', label: 'Apposer un tampon…', run: stampDialog },
   { id: 'image', label: 'Insérer une image…', run: () => $('#file-image').click() },
   { id: 'delete', label: 'Supprimer l\'annotation sélectionnée', key: 'Suppr', run: deleteSelected },
@@ -443,7 +488,7 @@ const run = (id) => { const c = cmd(id); if (c) Promise.resolve(c.run()).catch((
 function moreMenu() {
   const m = $('#menu');
   if (!m.hidden) { m.hidden = true; return; }
-  const ids = ['export', 'export-docx', 'export-xlsx', 'export-md', '-', 'split', 'insert-files', '-', 'watermark', 'number', 'meta', '-', 'export-text', 'export-png', '-', 'read', 'night', 'theme', 'fullscreen', '-', 'install', 'shortcuts'];
+  const ids = ['export', 'export-docx', 'export-xlsx', 'export-md', '-', 'ocr', 'split', 'insert-files', '-', 'watermark', 'number', 'meta', '-', 'export-text', 'export-png', '-', 'read', 'night', 'theme', 'fullscreen', '-', 'install', 'shortcuts'];
   m.replaceChildren(...ids.map((id) => id === '-' ? h('hr') : h('button', { onclick: () => { m.hidden = true; run(id); } }, cmd(id).label, cmd(id).key ? h('kbd', { text: cmd(id).key }) : null)));
   m.hidden = false;
   const r = $('#btn-more').getBoundingClientRect();

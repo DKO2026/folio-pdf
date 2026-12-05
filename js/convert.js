@@ -9,8 +9,12 @@ async function pageLines(p) {
   for (const it of tc.items) {
     if (!('str' in it) || !it.str.trim()) continue;
     const tx = pdfjs.Util.transform(vp.transform, it.transform);
-    items.push({ x: tx[4], y: tx[5], w: it.width, size: Math.hypot(tx[2], tx[3]) || 10, str: it.str });
+    items.push({ x: tx[4], y: tx[5], w: it.width, size: Math.hypot(tx[2], tx[3]) || 10, str: it.str, ang: Math.round(Math.atan2(tx[1], tx[0]) / (Math.PI / 2)) });
   }
+  // texte pivoté (page scannée de travers, page paysage) : on ramène tout à l'horizontale
+  const votes = new Map(); for (const it of items) votes.set(it.ang, (votes.get(it.ang) || 0) + it.str.length);
+  const dom = [...votes.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || 0;
+  if (dom) { const t = (dom * Math.PI) / 2, c = Math.cos(t), s = Math.sin(t); for (const it of items) { const { x, y } = it; it.x = x * c + y * s; it.y = -x * s + y * c; } }
   items.sort((a, b) => a.y - b.y || a.x - b.x);
   const lines = [];
   for (const it of items) {

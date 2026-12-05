@@ -1,5 +1,5 @@
 // Export : assemblage du PDF final (pages, rotations, annotations, formulaires, caviardage)
-import { S, h, pdfjs, PDFLib, pageText, saveFile, baseName, toast, inHost } from './core.js';
+import { S, h, pdfjs, PDFLib, pageText, pageOcr, saveFile, baseName, toast, inHost } from './core.js';
 import { shapeCmds, toD, LH, NOTE, rotVec, imageBox } from './geom.js';
 
 const hex = (c) => { const n = parseInt(c.slice(1), 16); return PDFLib.rgb(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255); };
@@ -88,6 +88,21 @@ export async function buildPdf(pages = S.pages, opts = {}) {
     const { page, P, R } = outPages[i];
     page.setRotation(degrees((R + p.rot) % 360));
     const map = (x, y) => { const [px, py] = P(x, y); return [px, -py]; };
+    // texte reconnu par OCR : ajouté en invisible pour que le PDF enregistré soit cherchable et copiable
+    const ocr = !opts.raster && pageOcr(p);
+    if (ocr?.length) {
+      const { pushGraphicsState, popGraphicsState, beginText, endText, setFontAndSize, showText, setTextRenderingMode, TextRenderingMode, rotateAndSkewTextRadiansAndTranslate } = PDFLib;
+      const reds = p.annots.filter((a) => a.type === 'redact');
+      page.setFont(font);
+      const key = page.fontKey, ops = [pushGraphicsState(), beginText(), setTextRenderingMode(TextRenderingMode.Invisible)];
+      for (const w of ocr) {
+        if (reds.some((r) => w.x < r.x + r.w && w.x + w.w > r.x && w.y < r.y + r.h && w.y + w.h > r.y)) continue;
+        const t = clean(w.text); if (!t.trim()) continue;
+        const size = Math.max(2, Math.min(w.len / (font.widthOfTextAtSize(t, 1) || 1), w.fh * 1.6)), [x, y] = P(w.ox, w.oy);
+        ops.push(setFontAndSize(key, size), rotateAndSkewTextRadiansAndTranslate(((R + w.r) * Math.PI) / 180, 0, 0, x, y), showText(font.encodeText(t + (w.eol ? '' : ' '))));
+      }
+      page.pushOperators(...ops, endText(), popGraphicsState());
+    }
     for (const a of p.annots) {
       const op = a.opacity ?? 1;
       const path = (o) => page.drawSvgPath(toD(shapeCmds(a), map), { x: 0, y: 0, ...o });

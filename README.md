@@ -23,6 +23,7 @@ Une fois installée, l'application fonctionne aussi hors ligne.
 - Annotation : surligneur, texte, notes, dessin, formes, tampons, signature, images
 - Formulaires PDF : remplissage, valeurs conservées à l'enregistrement
 - Pages : réordonner, pivoter, dupliquer, supprimer, extraire, fusionner, diviser
+- OCR : reconnaissance du texte des pages scannées (français, anglais), avec redressement des pages de travers ; le PDF enregistré devient cherchable
 - Caviardage réel : le contenu masqué est supprimé du fichier enregistré
 - Export : PDF (standard ou aplati en images), Word, Excel, Markdown, texte, PNG
 
@@ -43,9 +44,10 @@ puis ouvrez http://localhost:8765.
 - `js/sidebar.js` : miniatures et opérations sur les pages
 - `js/exporter.js` : assemblage du PDF final
 - `js/convert.js` : conversion Word, Excel, Markdown
+- `js/ocr.js` : reconnaissance de texte (Tesseract, exécuté localement)
 - `js/main.js` : commandes, dialogues, raccourcis
-- `vendor/` : pdf.js (affichage) et pdf-lib (écriture), copiés depuis npm
+- `vendor/` : pdf.js (affichage), pdf-lib (écriture) et tesseract.js (OCR), copiés depuis npm
 
 ## Limites
 
-Pas d'OCR, pas de modification directe du texte existant, pas de protection par mot de passe à l'export.
+Pas de modification directe du texte existant, pas de protection par mot de passe à l'export.

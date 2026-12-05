@@ -155,6 +155,12 @@ export function pageText(p) {
   return t;
 }
 
+export const setPageText = (p, tc) => textCache.set(p.proxy, Promise.resolve(tc));
+// Mots reconnus par OCR, par page source : [{x, y, w, h, b, text, eol}] dans le repère de base
+const ocrCache = new WeakMap();
+export const setPageOcr = (p, words) => ocrCache.set(p.proxy, words);
+export const pageOcr = (p) => ocrCache.get(p.proxy) || null;
+
 // ---------- Annuler / rétablir ----------
 const undoStack = [], redoStack = [];
 const snap = () => S.pages.map((p) => ({ id: p.id, rot: p.rot, annots: structuredClone(p.annots) }));

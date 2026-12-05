@@ -118,6 +118,10 @@ async function build(v) {
   } catch (e) { console.warn('formulaire', e); }
 }
 
+export function refreshPages(pages) {
+  for (const p of pages) { const v = views.get(p.id); if (!v) continue; if (v.built) teardown(v); if (v.visible) build(v); }
+}
+
 // ---------- Position / navigation ----------
 function position() {
   const vr = viewerEl().getBoundingClientRect();
