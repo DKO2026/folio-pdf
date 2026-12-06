@@ -135,7 +135,15 @@ export const MODELS = {
   'Qwen2.5-1.5B-Instruct': { label: 'IA locale : Qwen2.5 1.5B (≈ 1 Go)', size: '1 Go' },
   'Phi-3.5-mini-instruct': { label: 'IA locale plus précise : Phi-3.5 mini (≈ 2,3 Go)', size: '2,3 Go' },
 };
-let engine = null, engineKey = null, webllm = null;
+let engine = null, engineKey = null, webllm = null, worker = null;
+const ORDER = ['Phi-3.5-mini-instruct', 'Qwen2.5-1.5B-Instruct', 'Qwen2.5-0.5B-Instruct', 'quick'];   // du plus exigeant au plus léger
+const shortName = (key) => (key === 'quick' ? MODELS.quick.label : MODELS[key].label.split(':').pop().trim());
+
+// Arrête le modèle en cours et libère la carte graphique. Ne peut pas rester bloqué : on coupe le fil d'exécution.
+function dropEngine() {
+  try { worker?.terminate(); } catch {}
+  worker = null; engine = null; engineKey = null;
+}
 
 async function loadModel(key, onProgress) {
   if (engine && engineKey === key) return engine;
@@ -143,11 +151,16 @@ async function loadModel(key, onProgress) {
   const adapter = await navigator.gpu.requestAdapter();
   if (!adapter) throw new Error('Aucune carte graphique utilisable n\'a été trouvée pour l\'IA locale. Restez sur l\'analyse rapide.');
   webllm ??= await import('../vendor/web-llm.js');
-  if (engine) { try { await engine.unload(); } catch {} engine = null; }
+  dropEngine();
   const f16 = adapter.features.has('shader-f16'), v = MODELS[key]?.variant;
   const id = key + (v ? (f16 ? v.f16 : v.f32) : f16 ? '-q4f16_1-MLC' : '-q4f32_1-MLC');
-  engine = await webllm.CreateMLCEngine(id, { initProgressCallback: (r) => onProgress?.(r.progress || 0, r.text || '') });
-  engineKey = key;
+  worker = new Worker(new URL('./llm-worker.js', import.meta.url), { type: 'module' });
+  const mine = worker;
+  const crashed = new Promise((_, rej) => { mine.onerror = (e) => { const err = new Error(e.message || 'device was lost'); rej(err); abortNow?.(err); }; });
+  crashed.catch(() => {});
+  const eng = await Promise.race([webllm.CreateWebWorkerMLCEngine(mine, id, { initProgressCallback: (r) => onProgress?.(r.progress || 0, r.text || '') }), crashed]);
+  if (worker !== mine) throw new Error('chargement interrompu');
+  engine = eng; engineKey = key;
   return engine;
 }
 
@@ -165,9 +178,16 @@ async function llmContextForSummary(doc) {
   return out;
 }
 
+let abortNow = null;                                   // rejette l'attente en cours (arrêt demandé ou fil d'exécution tombé)
+const guarded = (p) => { const a = new Promise((_, rej) => { abortNow = rej; }); a.catch(() => {}); return Promise.race([p, a]); };
 async function* generate(messages) {
-  const stream = await engine.chat.completions.create({ messages, stream: true, temperature: 0.2, max_tokens: 700 });
-  for await (const chunk of stream) { const t = chunk.choices?.[0]?.delta?.content; if (t) yield t; }
+  const stream = await guarded(engine.chat.completions.create({ messages, stream: true, temperature: 0.2, max_tokens: 700 }));
+  const it = stream[Symbol.asyncIterator]();
+  for (;;) {
+    const r = await guarded(it.next());
+    if (r.done) break;
+    const t = r.value.choices?.[0]?.delta?.content; if (t) yield t;
+  }
 }
 
 for (const ev of ['structure', 'doc', 'annots-edited', 'text']) on(ev, invalidate);
@@ -217,8 +237,9 @@ async function ask(kind, question) {
       render(out, kind === 'sum' ? await quickSummary(lang) : await quickAnswer(question, lang));
     } else {
       const status = $('#ai-status');
-      await loadModel(model, (f, t) => { status.hidden = false; status.textContent = f < 1 ? `Chargement du modèle : ${Math.round(f * 100)} %` + (/cache/i.test(t) ? ' (depuis le cache)' : ' (téléchargement unique)') : 'Modèle prêt.'; });
-      status.textContent = 'Modèle prêt : ' + MODELS[model].label.split(':').pop().trim(); $('#ai-stop').hidden = false;
+      $('#ai-stop').hidden = false;
+      await guarded(loadModel(model, (f, t) => { status.hidden = false; status.textContent = f < 1 ? `Chargement du modèle : ${Math.round(f * 100)} %` + (/cache/i.test(t) ? ' (depuis le cache)' : ' (téléchargement unique)') : 'Modèle prêt.'; }));
+      status.textContent = 'Modèle prêt : ' + shortName(model); $('#ai-stop').hidden = false;
       let ctx, user;
       if (kind === 'sum') {
         ctx = await llmContextForSummary(doc);
@@ -238,12 +259,26 @@ async function ask(kind, question) {
       if (!acc.trim()) render(out, lang === 'en' ? 'The model returned no answer.' : 'Le modèle n\'a renvoyé aucune réponse.');
     }
   } catch (e) {
+    if (stopFlag) {   // arrêt demandé par l'utilisateur : ce n'est pas une erreur
+      dropEngine(); $('#ai-status').hidden = true;
+      const t = out.textContent.trim(); if (!t || t === '…') render(out, tr('Demande arrêtée.'));
+      return;
+    }
     console.error(e);
     const msg = String(e?.message || e);
     const why = /device was lost|GPUBuffer|Instance reference|out of memory|disposed/i.test(msg) ? 'La carte graphique de cet appareil n\'a pas tenu la charge (mémoire insuffisante ou pilote instable). Essayez un modèle plus léger, fermez d\'autres onglets, ou utilisez l\'analyse rapide.'
       : /fetch|network|load/i.test(msg) ? 'Le modèle n\'a pas pu être téléchargé : vérifiez votre connexion, puis réessayez.' : msg;
-    if (engine) { try { await engine.unload(); } catch {} } engine = null; engineKey = null;   // on repart d'un état propre au prochain essai
-    render(out, tr('**Impossible d\'utiliser l\'IA locale.**') + ' ' + tr(why) + '\n\n' + tr('L\'analyse rapide reste disponible dans le menu du haut de ce panneau.'));
+    dropEngine();   // on repart d'un état propre : le modèle suivant sera chargé à neuf
+    // on propose directement le modèle plus léger suivant, déjà sélectionné : il suffit de relancer la demande
+    const gpu = /device was lost|GPUBuffer|Instance reference|out of memory|disposed|WebGPU|carte graphique/i.test(msg), sel = $('#ai-model');
+    const next = gpu ? ORDER[ORDER.indexOf(model) + 1] : null;
+    let hint = tr('L\'analyse rapide reste disponible dans le menu du haut de ce panneau.');
+    if (next && sel.querySelector(`[value="${next}"]`)) {
+      sel.value = next; sel.dispatchEvent(new Event('change'));
+      hint = tr('J\'ai sélectionné à la place :') + ' ' + tr(shortName(next)) + '. ' + tr('Relancez votre demande.');
+    }
+    const status = $('#ai-status'); status.hidden = true;
+    render(out, tr('**Impossible d\'utiliser l\'IA locale.**') + ' ' + tr(why) + '\n\n' + hint);
   } finally { busyNow = false; $('#ai-send').disabled = $('#ai-sum').disabled = false; $('#ai-stop').hidden = true; }
 }
 
@@ -266,6 +301,12 @@ function build() {
       : `Modèle open source exécuté sur votre appareil : le document n'est envoyé nulle part. Premier usage : téléchargement d'environ ${MODELS[v].size}, conservé ensuite. Demande un ordinateur récent avec Chrome ou Edge. Une IA peut se tromper : vérifiez les points importants dans le texte.`;
   };
   model.addEventListener('change', setNote);
+  model.addEventListener('change', () => {
+    const st = $('#ai-status'), v = model.value;
+    if (v === 'quick' || !st) { if (st) st.hidden = true; return; }
+    st.hidden = false;
+    st.textContent = engine && engineKey === v ? 'Modèle prêt : ' + shortName(v) : 'Ce modèle sera chargé à la prochaine demande.';
+  });
   const q = h('textarea', { id: 'ai-q', rows: '2', placeholder: 'Posez une question sur le document…', 'aria-label': 'Question' });
   const send = h('button', { class: 'primary', id: 'ai-send', type: 'button', text: 'Demander', onclick: () => { const v = q.value.trim(); if (v) { q.value = ''; ask('qa', v); } } });
   q.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send.click(); } });
@@ -274,11 +315,11 @@ function build() {
     h('div', { class: 'ai-conf' }, model, lang, note, h('p', { class: 'ai-note', id: 'ai-status', hidden: true })),
     h('div', { id: 'ai-log', 'aria-live': 'polite', 'data-empty': tr('Demandez un résumé du document ouvert, ou posez une question précise : l\'assistant répond à partir du texte et indique les pages.') }),
     h('div', { class: 'ai-input' },
-      h('div', { class: 'ai-actions' }, h('button', { class: 'ghost sm', id: 'ai-sum', type: 'button', text: 'Résumer le document', onclick: () => ask('sum') }), h('button', { class: 'ghost sm', id: 'ai-stop', type: 'button', text: 'Arrêter', hidden: true, onclick: () => { stopFlag = true; } }),
+      h('div', { class: 'ai-actions' }, h('button', { class: 'ghost sm', id: 'ai-sum', type: 'button', text: 'Résumer le document', onclick: () => ask('sum') }), h('button', { class: 'ghost sm', id: 'ai-stop', type: 'button', text: 'Arrêter', hidden: true, onclick: () => { stopFlag = true; try { engine?.interruptGenerate(); } catch {} setTimeout(() => { if (busyNow && stopFlag) abortNow?.(new Error('arrêt')); }, 2500); } }),
         h('span', { class: 'grow' }), h('button', { class: 'sm', type: 'button', text: 'Effacer', onclick: () => $('#ai-log').replaceChildren() })),
       h('div', { class: 'ai-row' }, q, send)));
   $('#main').append(panel);
   setNote();
   on('doc', () => { $('#ai-log')?.replaceChildren(); });
 }
-export const _test = { passages, quickSummary, quickAnswer, rank, detectQ };
+export const _test = { passages, quickSummary, quickAnswer, rank, detectQ, fail: (m) => abortNow?.(new Error(m)) };

@@ -9,7 +9,8 @@ async function pageLines(p) {
   const tc = await pageText(p), vp = p.proxy.getViewport({ scale: 1 });
   const items = [], edits = p.annots.filter((a) => a.type === 'edit');
   for (const it of tc.items) {
-    if (!('str' in it) || !it.str.trim()) continue;
+    if (!('str' in it)) continue;
+    if (!it.str.trim()) { if (it.str && items.length) items[items.length - 1].sp = true; continue; }   // espace explicite : à conserver même si l'écart mesuré est faible
     const tx = pdfjs.Util.transform(vp.transform, it.transform);
     if (edits.some((a) => editHit(a, tx[4] + 0.5, tx[5] - 0.5))) continue;   // texte remplacé par une modification
     items.push({ x: tx[4], y: tx[5], w: it.width, size: Math.hypot(tx[2], tx[3]) || 10, str: it.str, ang: Math.round(Math.atan2(tx[1], tx[0]) / (Math.PI / 2)) });
@@ -29,12 +30,12 @@ async function pageLines(p) {
   for (const l of lines) {
     l.items.sort((a, b) => a.x - b.x);
     l.cells = [];
-    let cur = null, end = 0;
+    let cur = null, end = 0, sp = false;
     for (const it of l.items) {
       const gap = cur ? it.x - end : 0;
       if (!cur || gap > Math.max(it.size * 1.1, 14)) { cur = { x: it.x, text: it.str.trimStart() }; l.cells.push(cur); }
-      else cur.text += (gap > it.size * 0.18 && !cur.text.endsWith(' ') && !it.str.startsWith(' ') ? ' ' : '') + it.str;
-      end = it.x + it.w;
+      else cur.text += ((sp || gap > it.size * 0.18) && !cur.text.endsWith(' ') && !it.str.startsWith(' ') ? ' ' : '') + it.str;
+      end = it.x + it.w; sp = !!it.sp;
     }
     for (const c of l.cells) c.text = c.text.replace(/\s+/g, ' ').trim();
     l.cells = l.cells.filter((c) => c.text);
