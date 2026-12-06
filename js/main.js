@@ -570,7 +570,7 @@ const CMDS = [
   { id: 'delete', label: 'Supprimer l\'annotation sélectionnée', key: 'Suppr', run: deleteSelected },
   { id: 'dup-annot', label: 'Dupliquer l\'annotation sélectionnée', key: 'Ctrl+D', run: duplicateSelected },
   { id: 'organize', label: 'Organiser les pages', key: 'G', run: () => { document.body.classList.toggle('organize'); setTool('select'); emit('mode'); } },
-  { id: 'rotate-left', label: 'Pivoter les pages à gauche', run: () => rotatePages(-90) }, { id: 'rotate-right', label: 'Pivoter les pages à droite', run: () => rotatePages(90) },
+  { id: 'rotate-left', label: 'Pivoter la page de 90° vers la gauche', key: 'Ctrl+Maj+←', run: () => rotatePages(-90) }, { id: 'rotate-right', label: 'Pivoter la page de 90° vers la droite', key: 'Ctrl+Maj+→', run: () => rotatePages(90) },
   { id: 'duplicate-pages', label: 'Dupliquer les pages', run: duplicatePages }, { id: 'delete-pages', label: 'Supprimer les pages', run: deletePages },
   { id: 'extract', label: 'Extraire les pages dans un nouveau PDF', run: extractPages }, { id: 'insert-blank', label: 'Insérer une page vierge', run: insertBlank },
   { id: 'insert-files', label: 'Ajouter des PDF ou des images (fusionner)…', run: () => $('#file-insert').click() },
@@ -725,6 +725,7 @@ function init() {
       const map = { o: 'open', s: 'save', p: 'print', k: 'palette', f: 'search-focus' };
       if (map[k]) { e.preventDefault(); run(map[k]); return; }
       if (typing) return;
+      if (e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); run(e.key === 'ArrowLeft' ? 'rotate-left' : 'rotate-right'); return; }
       if (k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); } else if (k === 'y') { e.preventDefault(); redo(); }
       else if (k === 'd') { e.preventDefault(); duplicateSelected(); }
       else if (k === '=' || k === '+') { e.preventDefault(); zoomBy(1.2); } else if (k === '-') { e.preventDefault(); zoomBy(1 / 1.2); }
