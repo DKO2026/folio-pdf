@@ -9,6 +9,7 @@ import { textWidth, LH, d2b, dispSize } from './geom.js';
 import { convert, FORMATS } from './convert.js';
 import { initI18n, tr, lang, setLang, locale } from './i18n.js';
 import { compareWith } from './compare.js';
+import { scanDialog, cleanDialog } from './scan.js';
 import { toggle as toggleAssistant } from './assistant.js';
 import { recognizePages, textLength, ocrAvailable, OCR_LANGS } from './ocr.js';
 import { info as exportInfo } from './exporter.js';
@@ -33,7 +34,7 @@ const ICONS = {
   more: 'M5 12h.01M12 12h.01M19 12h.01', command: 'M4 7h16M4 12h10M4 17h13',
   rotl: 'M4 4v6h6M4.6 10A8 8 0 1 1 6 17', rotr: 'M20 4v6h-6M19.4 10A8 8 0 1 0 18 17',
   trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6', copy: 'M8 8h12v12H8zM16 8V4H4v12h4',
-  plus: 'M12 5v14M5 12h14', spark: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z', edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4M13 20h7', ocr: 'M4 8V5h3M20 8V5h-3M4 16v3h3M20 16v3h-3M8 12h8M8 9h5M8 15h6', extract: 'M12 14V3m0 0L8 7m4-4l4 4M5 13v7h14v-7', blank: 'M7 3h7l5 5v13H7zM14 3v5h5',
+  plus: 'M12 5v14M5 12h14', scan: 'M4 8V5h3M20 8V5h-3M4 16v3h3M20 16v3h-3M3 12h18', wand: 'M5 19L16 8M14 6l4 4M17 3v3M19 5h-3M8 4v2M9 5H7M19 13v2M20 14h-2', spark: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z', edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4M13 20h7', ocr: 'M4 8V5h3M20 8V5h-3M4 16v3h3M20 16v3h-3M8 12h8M8 9h5M8 15h6', extract: 'M12 14V3m0 0L8 7m4-4l4 4M5 13v7h14v-7', blank: 'M7 3h7l5 5v13H7zM14 3v5h5',
 };
 const icon = (name) => {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -560,6 +561,8 @@ const CMDS = [
   { id: 't-ellipse', label: 'Outil : ellipse', key: 'O', run: tool('ellipse') }, { id: 't-line', label: 'Outil : ligne', key: 'L', run: tool('line') },
   { id: 't-arrow', label: 'Outil : flèche', key: 'A', run: tool('arrow') }, { id: 't-whiteout', label: 'Outil : correcteur blanc', run: tool('whiteout') },
   { id: 't-redact', label: 'Outil : caviarder', run: tool('redact') },
+  { id: 'scan', label: 'Numériser un document papier (photos)…', run: () => scanDialog({ open: (file) => openDocument([file]) }) },
+  { id: 'clean', label: 'Nettoyer les pages scannées…', run: cleanDialog },
   { id: 'ocr', label: 'Reconnaître le texte des pages scannées (OCR)…', run: ocrDialog },
   { id: 'sign', label: 'Signer… (signature manuscrite)', run: signDialog },
   { id: 'certsign', label: 'Signer avec un certificat (signature numérique)…', run: certDialog }, { id: 'stamp', label: 'Apposer un tampon…', run: stampDialog },
@@ -593,7 +596,7 @@ const run = (id) => { const c = cmd(id); if (c) Promise.resolve(c.run()).catch((
 function moreMenu() {
   const m = $('#menu');
   if (!m.hidden) { m.hidden = true; return; }
-  const ids = ['certsign', '-', 'export', 'compress', 'export-docx', 'export-xlsx', 'export-md', '-', 'ocr', 'compare', 'split', 'insert-files', '-', 'watermark', 'number', 'meta', '-', 'export-text', 'export-png', '-', 'read', 'night', 'theme', 'fullscreen', 'lang', '-', 'install', 'shortcuts'];
+  const ids = ['certsign', '-', 'export', 'compress', 'export-docx', 'export-xlsx', 'export-md', '-', 'scan', 'clean', 'ocr', 'compare', 'split', 'insert-files', '-', 'watermark', 'number', 'meta', '-', 'export-text', 'export-png', '-', 'read', 'night', 'theme', 'fullscreen', 'lang', '-', 'install', 'shortcuts'];
   m.replaceChildren(...ids.map((id) => id === '-' ? h('hr') : h('button', { onclick: () => { m.hidden = true; run(id); } }, cmd(id).label, cmd(id).key ? h('kbd', { text: cmd(id).key }) : null)));
   m.hidden = false;
   const r = $('#btn-more').getBoundingClientRect();

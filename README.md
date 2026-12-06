@@ -26,6 +26,8 @@ Une fois installée, l'application fonctionne aussi hors ligne.
 - Annotation : surligneur, texte, notes, dessin, formes, tampons, signature, images
 - Formulaires PDF : remplissage, valeurs conservées à l'enregistrement
 - Pages : réordonner, pivoter, dupliquer, supprimer, extraire, fusionner, diviser
+- Numérisation : photos d'un document papier transformées en PDF (détection de la feuille, redressement de la perspective, fond éclairci)
+- Nettoyage des pages scannées : fond éclairci, redressement automatique, bords blanchis, noir et blanc net
 - OCR : reconnaissance du texte des pages scannées (français, anglais, espagnol, allemand, italien, portugais, néerlandais, polonais, russe, arabe, chinois simplifié, japonais), avec redressement des pages de travers ; le PDF enregistré devient cherchable
 - Assistant (français, anglais) : résumé du document et réponses à des questions avec renvoi aux pages ; analyse rapide par extraction, ou IA open source exécutée sur l'appareil (WebLLM : Qwen2.5, Phi-3.5), sans envoi du document
 - Comparaison de deux PDF : différences de texte mot à mot et différences visuelles (images, tracés, mise en forme), vue côte à côte, liste des changements, rapport exportable

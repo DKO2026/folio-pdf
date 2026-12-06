@@ -205,6 +205,25 @@ const EXACT = new Map(Object.entries({
   "À l'inverse, l'outil « Correcteur » pose un simple cache blanc : pratique pour masquer une": 'By contrast, the "Whiteout" tool only lays a white patch: handy to hide a',
   "mention avant d'écrire par-dessus, mais le contenu d'origine reste dans le fichier.": 'mention before writing over it, but the original content stays in the file.',
   'Texte ajouté': 'Added text',
+  // numérisation et nettoyage
+  'Numériser': 'Scan', 'Nettoyer': 'Clean up', 'Numériser un document papier à partir de photos': 'Scan a paper document from photos',
+  'Nettoyer les pages scannées : fond éclairci, redressement, bords': 'Clean up scanned pages: brighter background, straightening, edges',
+  'Numériser un document papier (photos)…': 'Scan a paper document (photos)…', 'Nettoyer les pages scannées…': 'Clean up scanned pages…', 'Nettoyer les pages scannées': 'Clean up scanned pages',
+  'Noir et blanc net': 'Crisp black and white', 'Niveaux de gris': 'Greyscale', 'Couleur éclaircie': 'Brightened colour', "Photo d'origine": 'Original photo',
+  'Bords : inchangés': 'Edges: unchanged', 'Bords blanchis : 4 mm': 'Whitened edges: 4 mm', 'Bords blanchis : 8 mm': 'Whitened edges: 8 mm', 'Bords blanchis : 14 mm': 'Whitened edges: 14 mm',
+  'Redresser': 'Straighten', 'Avant': 'Before', 'Après': 'After', 'Nettoyage des pages': 'Cleaning pages',
+  "Aperçu sur la page affichée. Le fond est éclairci, les ombres et le jaunissement retirés, le texte renforcé. Les pages nettoyées deviennent des images : passez l'OCR ensuite pour retrouver un texte sélectionnable. L'opération s'annule avec Ctrl+Z.": 'Preview on the displayed page. The background is brightened, shadows and yellowing removed, text strengthened. Cleaned pages become images: run OCR afterwards to get selectable text back. Undo with Ctrl+Z.',
+  'Aucune page scannée à nettoyer : toutes les pages contiennent déjà du texte.': 'No scanned page to clean: every page already has text.',
+  'Lancez « OCR » pour rendre le texte sélectionnable.': 'Run "OCR" to make the text selectable.',
+  "Les pages nettoyées sont devenues des images : leur ancien texte sélectionnable a été remplacé. Relancez l'OCR si besoin.": 'The cleaned pages became images: their former selectable text was replaced. Run OCR again if needed.',
+  'Prendre une photo': 'Take a photo', 'Choisir des photos': 'Choose photos', 'Créer un nouveau document': 'Create a new document', 'Ajouter au document ouvert': 'Add to the open document',
+  'Numériser un document papier': 'Scan a paper document',
+  'Photographiez chaque page bien à plat, sur un fond plus sombre que la feuille, sans flash. Folio repère la feuille, redresse la perspective et éclaircit le fond.': 'Photograph each page lying flat, on a background darker than the sheet, without flash. Folio finds the sheet, corrects the perspective and brightens the background.',
+  'Photo': 'Photo', 'Résultat': 'Result', 'Pivoter': 'Rotate', 'Cadrage automatique': 'Auto crop', 'Image entière': 'Whole image',
+  'Feuille détectée automatiquement. Ajustez les coins si besoin.': 'Sheet detected automatically. Adjust the corners if needed.', 'Placez les quatre coins sur les bords de la feuille.': 'Place the four corners on the edges of the sheet.',
+  'La feuille ne se détache pas assez du fond : placez les coins à la main.': 'The sheet does not stand out enough from the background: place the corners by hand.',
+  'Création du PDF': 'Creating the PDF', 'Lecture des photos': 'Reading photos',
+  'Document numérisé. Cliquez sur « OCR » pour rendre son texte sélectionnable et cherchable.': 'Document scanned. Click "OCR" to make its text selectable and searchable.',
   // compression
   'Compresser le PDF…': 'Compress the PDF…', 'PDF compressé : images allégées, texte conservé': 'Compressed PDF: lighter images, text kept', 'Niveau de compression': 'Compression level',
   "Légère : 200 ppp, idéale pour l'impression": 'Light: 200 dpi, ideal for printing', "Équilibrée : 150 ppp, lecture à l'écran et envoi par courriel": 'Balanced: 150 dpi, on-screen reading and email',
@@ -265,6 +284,11 @@ const size = (t) => t.replace(' Mo', ' MB').replace(' ko', ' kB').replace(',', '
 p(/^Compression des images : (\d+) sur (\d+)$/, (m) => `Compressing images: ${m[1]} of ${m[2]}`);
 p(/^PDF compressé : (.*) → (.*) \(−(\d+) %\)\.$/, (m) => `PDF compressed: ${size(m[1])} → ${size(m[2])} (−${m[3]}%).`);
 p(/^Ce document est déjà optimisé : la compression n'apporte pas de gain \((.*)\)\.$/, (m) => `This document is already optimised: compression brings no gain (${size(m[1])}).`);
+p(/^Nettoyage des pages : (\d+) sur (\d+)$/, (m) => `Cleaning pages: ${m[1]} of ${m[2]}`);
+p(/^Création du PDF : page (\d+) sur (\d+)$/, (m) => `Creating the PDF: page ${m[1]} of ${m[2]}`);
+p(/^Inclinaison corrigée : (.*)°$/, (m) => `Skew corrected: ${m[1].replace(',', '.')}°`);
+p(/^(\d+) pages? nettoyées?(?:, dont (\d+) redressées?)?\.$/, (m) => `${m[1]} page${s(m[1])} cleaned` + (m[2] ? `, ${m[2]} straightened` : '') + '.');
+p(/^« (.*) » n'est pas une image lisible\.$/, (m) => `"${m[1]}" is not a readable image.`);
 p(/^Page (\d+) sur (\d+)$/, (m) => `Page ${m[1]} of ${m[2]}`);
 // rapport de comparaison
 p(/^- Premier document : (.*)$/, (m) => `- First document: ${m[1]}`);
