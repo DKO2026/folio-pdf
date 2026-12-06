@@ -29,8 +29,9 @@ async function passages() {
     }
   }
   const full = out.map((p) => p.text).join(' ');
-  cache = { list: out, headings, chars: full.length, words: full.split(/\s+/).filter(Boolean).length, lang: detectLang(full.slice(0, 20000)) };
-  return cache;
+  const doc = { list: out, headings, chars: full.length, words: full.split(/\s+/).filter(Boolean).length, lang: detectLang(full.slice(0, 20000)) };
+  if (out.length) cache = doc;   // un document sans texte n'est jamais mémorisé : il peut en recevoir par OCR
+  return doc;
 }
 
 const sentences = (t) => (t.match(/[^.!?…]+(?:[.!?…]+(?=\s|$)|$)/g) || [t]).map((s) => s.trim()).filter(Boolean);
@@ -169,6 +170,8 @@ async function* generate(messages) {
   for await (const chunk of stream) { const t = chunk.choices?.[0]?.delta?.content; if (t) yield t; }
 }
 
+for (const ev of ['structure', 'doc', 'annots-edited', 'text']) on(ev, invalidate);
+
 // ---------- Interface ----------
 let panel = null, busyNow = false, stopFlag = false;
 const pref = (k, v) => { try { if (v === undefined) return localStorage.getItem('folio.ai.' + k); localStorage.setItem('folio.ai.' + k, v); } catch {} return null; };
@@ -276,7 +279,6 @@ function build() {
       h('div', { class: 'ai-row' }, q, send)));
   $('#main').append(panel);
   setNote();
-  for (const ev of ['structure', 'doc', 'annots-edited']) on(ev, invalidate);
   on('doc', () => { $('#ai-log')?.replaceChildren(); });
 }
 export const _test = { passages, quickSummary, quickAnswer, rank, detectQ };

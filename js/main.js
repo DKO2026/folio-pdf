@@ -486,6 +486,7 @@ async function ocrDialog() {
         for (const { p, r: rot } of r.rotated) for (const q of S.pages) if (q.proxy === p.proxy) q.rot = rot;
         emit('structure');
       } else refreshPages(S.pages.filter((p) => same.has(p.proxy)));
+      emit('text');   // le texte du document vient de changer : l'assistant et la recherche doivent le relire
       if (search.query) runSearch(search.query);
       if (r.done) S.dirty = true;
       toast(`${r.done} page${r.done > 1 ? 's' : ''} reconnue${r.done > 1 ? 's' : ''}, ${r.words} mots.` + (skipped ? ` ${skipped} page${skipped > 1 ? 's' : ''} déjà textuelle${skipped > 1 ? 's' : ''} ignorée${skipped > 1 ? 's' : ''}.` : '') + (r.rotated.length ? ` ${r.rotated.length} page${r.rotated.length > 1 ? 's' : ''} redressée${r.rotated.length > 1 ? 's' : ''}.` : '') + (stop ? ' Arrêté avant la fin.' : ''), r.words ? 'ok' : '');
