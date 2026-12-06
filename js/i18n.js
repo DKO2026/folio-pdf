@@ -208,6 +208,10 @@ const EXACT = new Map(Object.entries({
   "À l'inverse, l'outil « Correcteur » pose un simple cache blanc : pratique pour masquer une": 'By contrast, the "Whiteout" tool only lays a white patch: handy to hide a',
   "mention avant d'écrire par-dessus, mais le contenu d'origine reste dans le fichier.": 'mention before writing over it, but the original content stays in the file.',
   'Texte ajouté': 'Added text',
+  // mises à jour
+  'Mettre à jour': 'Update', 'Plus tard': 'Later', "Recharger l'application": 'Reload the app', 'Mettre à jour Folio ?': 'Update Folio?', 'Mettre à jour maintenant': 'Update now',
+  "La mise à jour recharge l'application : les modifications non enregistrées du document ouvert seront perdues. Enregistrez d'abord si besoin.": 'Updating reloads the app: unsaved changes to the open document will be lost. Save first if needed.',
+  'Impossible de vérifier : pas de connexion.': 'Cannot check: no connection.', 'Dans cette vue, la mise à jour se fait en rechargeant la page.': 'In this view, update by reloading the page.',
   // numérisation et nettoyage
   'Numériser': 'Scan', 'Nettoyer': 'Clean up', 'Numériser un document papier à partir de photos': 'Scan a paper document from photos',
   'Nettoyer les pages scannées : fond éclairci, redressement, bords': 'Clean up scanned pages: brighter background, straightening, edges',
@@ -292,6 +296,9 @@ p(/^Création du PDF : page (\d+) sur (\d+)$/, (m) => `Creating the PDF: page ${
 p(/^Inclinaison corrigée : (.*)°$/, (m) => `Skew corrected: ${m[1].replace(',', '.')}°`);
 p(/^(\d+) pages? nettoyées?(?:, dont (\d+) redressées?)?\.$/, (m) => `${m[1]} page${s(m[1])} cleaned` + (m[2] ? `, ${m[2]} straightened` : '') + '.');
 p(/^« (.*) » n'est pas une image lisible\.$/, (m) => `"${m[1]}" is not a readable image.`);
+p(/^Une nouvelle version de Folio est disponible \(version (\d+), vous utilisez la (\d+)\)\.$/, (m) => `A new version of Folio is available (version ${m[1]}, you are using ${m[2]}).`);
+p(/^Folio est à jour \(version (\d+)\)\.$/, (m) => `Folio is up to date (version ${m[1]}).`);
+p(/^Rechercher une mise à jour \(version (\d+)\)$/, (m) => `Check for updates (version ${m[1]})`);
 p(/^Page (\d+) sur (\d+)$/, (m) => `Page ${m[1]} of ${m[2]}`);
 // rapport de comparaison
 p(/^- Premier document : (.*)$/, (m) => `- First document: ${m[1]}`);

@@ -309,6 +309,20 @@ body.organize #assistant { display: none; }
 .scempty .row { justify-content: center; } .scempty .row > * { flex: none; }
 @media (max-width: 820px) { .scbody.two { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } .scbody.three { grid-template-columns: 1fr; grid-template-rows: auto 1.2fr 1fr; } .scstrip { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); } .scthumb canvas { width: 54px; } }
 
+
+/* ---------- mise à jour ---------- */
+#update-bar { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 7px 12px; background: var(--marker); color: var(--marker-ink); font-size: 14px; font-weight: 500; flex-wrap: wrap; }
+#update-bar button { background: var(--marker-ink); color: var(--marker); }
+#update-bar button.icon { background: none; color: var(--marker-ink); font-size: 18px; }
+
+/* ---------- fenêtres de largeur moyenne : la barre du haut reste sur une ligne ---------- */
+@media (max-width: 1420px) {
+  #btn-assistant, #btn-organize { font-size: 0; gap: 0; width: 32px; padding: 0; justify-content: center; }
+  .docname { flex-basis: 130px; }
+  .tools button { font-size: 13px; padding: 0 5px; gap: 4px; }
+}
+@media (max-width: 1180px) { .docname { display: none; } .tools button:not(.icon) svg { display: none; } .tools button { padding: 0 6px; } }
+
 @media (max-width: 760px) {
   #assistant { position: fixed; inset: 0; width: auto; z-index: 25; }
   #sidebar { display: none; } body.organize #sidebar { display: flex; }

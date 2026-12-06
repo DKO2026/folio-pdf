@@ -9,6 +9,7 @@ import { textWidth, LH, d2b, dispSize } from './geom.js';
 import { convert, FORMATS } from './convert.js';
 import { initI18n, tr, lang, setLang, locale } from './i18n.js';
 import { compareWith } from './compare.js';
+import { VERSION } from './version.js';
 import { scanDialog, cleanDialog } from './scan.js';
 import { toggle as toggleAssistant } from './assistant.js';
 import { recognizePages, textLength, ocrAvailable, OCR_LANGS } from './ocr.js';
@@ -586,6 +587,8 @@ const CMDS = [
   { id: 'theme', label: 'Basculer thème clair / sombre', run: toggleTheme },
   { id: 'fullscreen', label: 'Plein écran', run: () => { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen())?.catch?.(() => toast('Plein écran indisponible ici.')); } },
   { id: 'lang', label: lang === 'fr' ? 'Language: English' : 'Langue : Français', run: () => setLang(lang === 'fr' ? 'en' : 'fr') },
+  { id: 'update', label: `Rechercher une mise à jour (version ${VERSION})`, run: () => checkUpdate(true) },
+  { id: 'reload', label: 'Recharger l\'application', run: applyUpdate },
   { id: 'shortcuts', label: 'Raccourcis clavier', key: '?', run: shortcutsDialog },
   { id: 'install', label: 'Installer sur le bureau…', run: () => installApp() },
   { id: 'more', label: 'Plus d\'actions', run: moreMenu, hidden: true },
@@ -596,7 +599,7 @@ const run = (id) => { const c = cmd(id); if (c) Promise.resolve(c.run()).catch((
 function moreMenu() {
   const m = $('#menu');
   if (!m.hidden) { m.hidden = true; return; }
-  const ids = ['certsign', '-', 'export', 'compress', 'export-docx', 'export-xlsx', 'export-md', '-', 'scan', 'clean', 'ocr', 'compare', 'split', 'insert-files', '-', 'watermark', 'number', 'meta', '-', 'export-text', 'export-png', '-', 'read', 'night', 'theme', 'fullscreen', 'lang', '-', 'install', 'shortcuts'];
+  const ids = ['certsign', '-', 'export', 'compress', 'export-docx', 'export-xlsx', 'export-md', '-', 'scan', 'clean', 'ocr', 'compare', 'split', 'insert-files', '-', 'watermark', 'number', 'meta', '-', 'export-text', 'export-png', '-', 'read', 'night', 'theme', 'fullscreen', 'lang', '-', 'install', 'update', 'reload', 'shortcuts'];
   m.replaceChildren(...ids.map((id) => id === '-' ? h('hr') : h('button', { onclick: () => { m.hidden = true; run(id); } }, cmd(id).label, cmd(id).key ? h('kbd', { text: cmd(id).key }) : null)));
   m.hidden = false;
   const r = $('#btn-more').getBoundingClientRect();
@@ -764,6 +767,38 @@ function drawIcon() {
 let deskApi = null, deskState = 'loading', inApp = false;
 let pwaPrompt = null;
 const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+// ---------- Mises à jour ----------
+// L'application installée n'a pas de bouton « Actualiser » : Folio vérifie lui-même si une version plus récente est en ligne.
+let lastCheck = 0;
+async function checkUpdate(manual) {
+  if (inHost) { if (manual) toast('Dans cette vue, la mise à jour se fait en rechargeant la page.'); return; }
+  if (!manual && Date.now() - lastCheck < 120000) return;
+  lastCheck = Date.now();
+  let latest = null;
+  try { const t = await (await fetch('sw.js', { cache: 'no-store' })).text(); latest = +(t.match(/folio-v(\d+)/) || [])[1] || null; } catch {}
+  if (latest && latest > VERSION) {
+    if ($('#update-bar')) return;
+    document.body.prepend(h('div', { id: 'update-bar' }, h('span', { text: `Une nouvelle version de Folio est disponible (version ${latest}, vous utilisez la ${VERSION}).` }),
+      h('button', { class: 'sm', type: 'button', id: 'update-now', text: 'Mettre à jour', onclick: applyUpdate }), h('button', { class: 'sm icon', type: 'button', 'aria-label': 'Plus tard', text: '×', onclick: () => $('#update-bar').remove() })));
+  } else if (manual) toast(latest ? `Folio est à jour (version ${VERSION}).` : 'Impossible de vérifier : pas de connexion.', latest ? 'ok' : '');
+}
+async function applyUpdate() {
+  if (S.dirty && !S.sample) {
+    const ok = await confirmBox('Mettre à jour Folio ?', 'La mise à jour recharge l\'application : les modifications non enregistrées du document ouvert seront perdues. Enregistrez d\'abord si besoin.', 'Mettre à jour maintenant');
+    if (!ok) return;
+  }
+  S.dirty = false;
+  try { const reg = await navigator.serviceWorker?.getRegistration(); await reg?.update(); } catch {}
+  location.reload();
+}
+function initUpdates() {
+  if (inHost) return;
+  setTimeout(() => checkUpdate(false), 4000);
+  addEventListener('focus', () => checkUpdate(false));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(false); });
+  setInterval(() => checkUpdate(false), 15 * 60000);
+}
+
 function initPwa() {
   if (inHost || !('serviceWorker' in navigator) || !(location.protocol === 'https:' || location.hostname === 'localhost')) return;
   navigator.serviceWorker.register('sw.js').catch(() => {});
@@ -827,3 +862,4 @@ async function initDesktop() {
 }
 initDesktop();
 initPwa();
+initUpdates();
