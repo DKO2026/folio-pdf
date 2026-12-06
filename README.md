@@ -32,6 +32,7 @@ Une fois installée, l'application fonctionne aussi hors ligne.
 - Caviardage réel : le contenu masqué est supprimé du fichier enregistré
 - Signature numérique avec certificat (.p12/.pfx, PKCS#7 SHA-256), mention visible facultative, création d'un certificat auto-signé
 - Horodatage certifié de la signature (RFC 3161, services gratuits : Sectigo, FreeTSA, DigiCert), via un petit relais à héberger
+- Compression : images rééchantillonnées et recompressées (trois niveaux), texte, polices et formulaires conservés
 - Protection par mot de passe à l'export (chiffrement AES 256 bits) ; les PDF protégés s'ouvrent avec leur mot de passe et restent modifiables
 - Export : PDF (standard ou aplati en images), Word, Excel, Markdown, texte, PNG
 

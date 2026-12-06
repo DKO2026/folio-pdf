@@ -205,6 +205,12 @@ const EXACT = new Map(Object.entries({
   "À l'inverse, l'outil « Correcteur » pose un simple cache blanc : pratique pour masquer une": 'By contrast, the "Whiteout" tool only lays a white patch: handy to hide a',
   "mention avant d'écrire par-dessus, mais le contenu d'origine reste dans le fichier.": 'mention before writing over it, but the original content stays in the file.',
   'Texte ajouté': 'Added text',
+  // compression
+  'Compresser le PDF…': 'Compress the PDF…', 'PDF compressé : images allégées, texte conservé': 'Compressed PDF: lighter images, text kept', 'Niveau de compression': 'Compression level',
+  "Légère : 200 ppp, idéale pour l'impression": 'Light: 200 dpi, ideal for printing', "Équilibrée : 150 ppp, lecture à l'écran et envoi par courriel": 'Balanced: 150 dpi, on-screen reading and email',
+  'Forte : 100 ppp, fichier le plus léger': 'Strong: 100 dpi, smallest file',
+  'Les images (pages scannées, photos) sont rééchantillonnées et recompressées. Le texte, les polices et les formulaires restent intacts. Un document sans image, ou déjà optimisé, ne gagne rien.': 'Images (scanned pages, photos) are resampled and recompressed. Text, fonts and forms stay intact. A document with no images, or one already optimised, gains nothing.',
+  'Il a été enregistré sans perte de qualité.': 'It was saved with no loss of quality.',
   // erreurs techniques
   'bibliothèque de signature introuvable': 'signature library not found', 'chaîne de certificats trop longue pour la place réservée': 'certificate chain too long for the reserved space',
   'document trop volumineux pour la plage de signature': 'document too large for the signature range', 'place réservée de signature introuvable': 'signature placeholder not found',
@@ -255,6 +261,10 @@ p(/^Couleur (#.*)$/, (m) => `Colour ${m[1]}`);
 p(/^(.*) \(état : (\w+)\)$/, (m) => `${tr(m[1])} (state: ${m[2]})`);
 p(/^Modèle open source exécuté sur votre appareil : le document n'est envoyé nulle part\. Premier usage : téléchargement d'environ (.*), conservé ensuite\. Demande un ordinateur récent avec Chrome ou Edge\. Une IA peut se tromper : vérifiez les points importants dans le texte\.$/,
   (m) => `Open-source model running on your device: the document is not sent anywhere. First use: a download of about ${m[1].replace('Go', 'GB').replace('Mo', 'MB').replace(',', '.')}, kept afterwards. Needs a recent computer with Chrome or Edge. An AI can be wrong: check the important points in the text.`);
+const size = (t) => t.replace(' Mo', ' MB').replace(' ko', ' kB').replace(',', '.');
+p(/^Compression des images : (\d+) sur (\d+)$/, (m) => `Compressing images: ${m[1]} of ${m[2]}`);
+p(/^PDF compressé : (.*) → (.*) \(−(\d+) %\)\.$/, (m) => `PDF compressed: ${size(m[1])} → ${size(m[2])} (−${m[3]}%).`);
+p(/^Ce document est déjà optimisé : la compression n'apporte pas de gain \((.*)\)\.$/, (m) => `This document is already optimised: compression brings no gain (${size(m[1])}).`);
 p(/^Page (\d+) sur (\d+)$/, (m) => `Page ${m[1]} of ${m[2]}`);
 // rapport de comparaison
 p(/^- Premier document : (.*)$/, (m) => `- First document: ${m[1]}`);

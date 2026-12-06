@@ -330,11 +330,21 @@ async function metaDialog() {
 }
 
 const pdfName = (suffix = '') => (S.name.trim() || 'document').replace(/\.pdf$/i, '') + suffix + '.pdf';
+const fmtSize = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') + ' Mo' : Math.max(1, Math.round(n / 1024)) + ' ko');
 async function save(opts) {
   await busy('Préparation du PDF', async () => {
     const hasRedact = S.pages.some((p) => p.annots.some((a) => a.type === 'redact'));
-    const bytes = await buildPdf(S.pages, opts);
+    let bytes = await buildPdf(S.pages, opts), note = null;
+    if (opts?.compress) {
+      // point de comparaison : le poids des fichiers d'origine dont viennent les pages
+      const base = [...new Set(S.pages.map((p) => p.src))].reduce((n, id) => n + S.sources.get(id).bytes.length, 0);
+      if (bytes.length >= base * 0.97) {   // aucun gain : on n'abîme pas les images pour rien
+        bytes = await buildPdf(S.pages, { ...opts, compress: null });
+        note = `Ce document est déjà optimisé : la compression n'apporte pas de gain (${fmtSize(bytes.length)}). Il a été enregistré sans perte de qualité.`;
+      } else note = `PDF compressé : ${fmtSize(base)} → ${fmtSize(bytes.length)} (−${Math.round((1 - bytes.length / base) * 100)} %).`;
+    }
     const okSave = await saveFile(new Blob([bytes], { type: 'application/pdf' }), pdfName(opts?.suffix));
+    if (okSave && note) toast(note, 'ok');
     if (okSave && opts?.sign) toast('Document signé par ' + opts.sign.cert.name + (opts.sign.tsa ? ', avec horodatage certifié' : '') + '. Ne le modifiez plus : toute modification invaliderait la signature.', 'ok');
     if (okSave && opts?.password) toast('PDF protégé par mot de passe.', 'ok');
     if (okSave && exportInfo.ocrSkipped) toast(`${exportInfo.ocrSkipped} mots reconnus par OCR n'ont pas pu être inscrits dans le PDF (écriture sans police intégrable).`);
@@ -401,9 +411,11 @@ async function certDialog() {
   }
   await save({ sign: { tsa, cert: res, reason: reason.value.trim(), location: loc.value.trim(), visible: visible.checked, page: pg, corner, date: new Date() }, suffix: lang === 'fr' ? '-signé' : '-signed' });
 }
-async function exportDialog() {
+async function exportDialog(preset) {
+  if (typeof preset !== 'string') preset = null;
   const mode = h('select', { id: 'ex-mode' },
     h('option', { value: 'std', text: 'PDF standard : texte sélectionnable, formulaires conservés' }),
+    h('option', { value: 'cmp', text: 'PDF compressé : images allégées, texte conservé' }),
     h('option', { value: 'img', text: 'PDF aplati en images : rien n\'est modifiable ni copiable' }),
     h('option', { value: 'docx', text: 'Word (.docx) : titres, paragraphes, listes et tableaux' }),
     h('option', { value: 'xlsx', text: 'Excel (.xlsx) : une feuille par page, tableaux en colonnes' }),
@@ -415,8 +427,12 @@ async function exportDialog() {
   const pwF = h('div', { class: 'row' }, field('Mot de passe d\'ouverture', pw1), field('Confirmer', pw2));
   const pwNote = h('p', { text: 'Le fichier est chiffré (AES 256 bits) : sans le mot de passe, il ne peut pas être ouvert, et il n\'existe aucun moyen de le récupérer en cas d\'oubli.' });
   const note = h('p', { hidden: true, text: 'La conversion reprend le texte du PDF et reconstruit sa structure d\'après la position des lignes. Les images, les polices et la mise en page exacte ne sont pas reprises ; les pages scannées et les mises en page sur plusieurs colonnes donnent un résultat approximatif.' });
-  mode.addEventListener('change', () => { const pdf = mode.value === 'std' || mode.value === 'img'; dpiF.hidden = mode.value !== 'img'; note.hidden = !(mode.value in FORMATS); pwF.hidden = pwNote.hidden = !pdf; });
-  const ok = await dialog({ title: 'Exporter le document', ok: 'Exporter', body: [field('Format', mode), dpiF, pwF, pwNote, note],
+  const level = h('select', { id: 'ex-level' }, [['200,0.8', 'Légère : 200 ppp, idéale pour l\'impression'], ['150,0.7', 'Équilibrée : 150 ppp, lecture à l\'écran et envoi par courriel'], ['100,0.55', 'Forte : 100 ppp, fichier le plus léger']].map(([v, t]) => h('option', { value: v, text: t, selected: v === '150,0.7' })));
+  const levelF = field('Niveau de compression', level); levelF.hidden = preset !== 'cmp';
+  const cmpNote = h('p', { hidden: preset !== 'cmp', text: 'Les images (pages scannées, photos) sont rééchantillonnées et recompressées. Le texte, les polices et les formulaires restent intacts. Un document sans image, ou déjà optimisé, ne gagne rien.' });
+  if (preset) mode.value = preset;
+  mode.addEventListener('change', () => { const pdf = ['std', 'img', 'cmp'].includes(mode.value); dpiF.hidden = mode.value !== 'img'; levelF.hidden = cmpNote.hidden = mode.value !== 'cmp'; note.hidden = !(mode.value in FORMATS); pwF.hidden = pwNote.hidden = !pdf; });
+  const ok = await dialog({ title: 'Exporter le document', ok: 'Exporter', body: [field('Format', mode), dpiF, levelF, cmpNote, pwF, pwNote, note],
     onOk: () => {
       if (pwF.hidden || (!pw1.value && !pw2.value)) return true;
       if (pw1.value !== pw2.value) { toast('Les deux mots de passe ne sont pas identiques.', 'error'); pw2.focus(); return false; }
@@ -425,7 +441,11 @@ async function exportDialog() {
   if (!ok) return;
   if (mode.value in FORMATS) convertTo(mode.value);
   else if (mode.value === 'txt') busy('Extraction du texte', exportText);
-  else save({ ...(mode.value === 'img' ? { raster: true, dpi: +dpi.value, quality: 0.82 } : {}), password: pw1.value || undefined });
+  else if (mode.value === 'cmp') {
+    const [d, q] = level.value.split(',').map(Number);
+    save({ compress: { dpi: d, quality: q }, password: pw1.value || undefined, suffix: lang === 'fr' ? '-compressé' : '-compressed',
+      onProgress: (i, n) => { $('#busy-label').textContent = `Compression des images : ${i} sur ${n}`; } });
+  } else save({ ...(mode.value === 'img' ? { raster: true, dpi: +dpi.value, quality: 0.82 } : {}), password: pw1.value || undefined });
 }
 async function splitDialog() {
   const n = S.pages.length;
@@ -518,8 +538,9 @@ const tool = (t) => () => setTool(S.tool === t && t !== 'select' ? 'select' : t)
 const CMDS = [
   { id: 'open', label: 'Ouvrir un fichier…', key: 'Ctrl+O', run: () => $('#file-open').click() },
   { id: 'save', label: 'Enregistrer le PDF', key: 'Ctrl+S', run: () => save() },
-  { id: 'export', label: 'Exporter… (PDF protégé, Word, Excel, Markdown)', run: exportDialog },
-  { id: 'export-pw', label: 'Enregistrer avec un mot de passe…', run: exportDialog },
+  { id: 'export', label: 'Exporter… (PDF protégé, Word, Excel, Markdown)', run: () => exportDialog() },
+  { id: 'export-pw', label: 'Enregistrer avec un mot de passe…', run: () => exportDialog() },
+  { id: 'compress', label: 'Compresser le PDF…', run: () => exportDialog('cmp') },
   { id: 'export-docx', label: 'Exporter en Word (.docx)', run: () => convertTo('docx') },
   { id: 'export-xlsx', label: 'Exporter en Excel (.xlsx)', run: () => convertTo('xlsx') },
   { id: 'export-md', label: 'Exporter en Markdown (.md)', run: () => convertTo('md') },
@@ -572,7 +593,7 @@ const run = (id) => { const c = cmd(id); if (c) Promise.resolve(c.run()).catch((
 function moreMenu() {
   const m = $('#menu');
   if (!m.hidden) { m.hidden = true; return; }
-  const ids = ['certsign', '-', 'export', 'export-docx', 'export-xlsx', 'export-md', '-', 'ocr', 'compare', 'split', 'insert-files', '-', 'watermark', 'number', 'meta', '-', 'export-text', 'export-png', '-', 'read', 'night', 'theme', 'fullscreen', 'lang', '-', 'install', 'shortcuts'];
+  const ids = ['certsign', '-', 'export', 'compress', 'export-docx', 'export-xlsx', 'export-md', '-', 'ocr', 'compare', 'split', 'insert-files', '-', 'watermark', 'number', 'meta', '-', 'export-text', 'export-png', '-', 'read', 'night', 'theme', 'fullscreen', 'lang', '-', 'install', 'shortcuts'];
   m.replaceChildren(...ids.map((id) => id === '-' ? h('hr') : h('button', { onclick: () => { m.hidden = true; run(id); } }, cmd(id).label, cmd(id).key ? h('kbd', { text: cmd(id).key }) : null)));
   m.hidden = false;
   const r = $('#btn-more').getBoundingClientRect();

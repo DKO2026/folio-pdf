@@ -18,7 +18,7 @@ const canvasBytes = (canvas, type, q) => new Promise((res) => canvas.toBlob(asyn
 /**
  * opts.raster : aplatit chaque page en image (dpi, quality)
  */
-export const info = { ocrSkipped: 0 };   // bilan du dernier export
+export const info = { ocrSkipped: 0, compress: null };   // bilan du dernier export
 
 export async function buildPdf(pages = S.pages, opts = {}) {
   info.ocrSkipped = 0;
@@ -36,7 +36,8 @@ export async function buildPdf(pages = S.pages, opts = {}) {
 
   const first = pages[0];
   const single = pages.every((p) => p.src === first.src);
-  const inPlace = single && !pages.some(needsRaster) && pages.length === S.sources.get(first.src).pdf.numPages
+  // la compression repart d'un document neuf : seuls les objets réellement utilisés y sont recopiés
+  const inPlace = !opts.compress && single && !pages.some(needsRaster) && pages.length === S.sources.get(first.src).pdf.numPages
     && pages.every((p, i) => p.index === i) && (await srcDoc(first.src));
 
   let out; const outPages = [];   // {page, P, R}
@@ -72,6 +73,10 @@ export async function buildPdf(pages = S.pages, opts = {}) {
     }
   }
 
+  if (opts.compress) {
+    const { compressImages } = await import('./compress.js');
+    info.compress = await compressImages(out, PDFLib, opts.compress, opts.onProgress);
+  }
   const font = await out.embedFont(StandardFonts.Helvetica);
   const safe = new Map(), stdSet = new Set(font.getCharacterSet());
   const clean = (s) => [...s].map((ch) => {
