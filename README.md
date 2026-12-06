@@ -30,6 +30,7 @@ Une fois installée, l'application fonctionne aussi hors ligne.
 - Nettoyage des pages scannées : fond éclairci, redressement automatique, bords blanchis, noir et blanc net
 - OCR : reconnaissance du texte des pages scannées (français, anglais, espagnol, allemand, italien, portugais, néerlandais, polonais, russe, arabe, chinois simplifié, japonais), avec redressement des pages de travers ; le PDF enregistré devient cherchable
 - Assistant (français, anglais) : résumé du document et réponses à des questions avec renvoi aux pages ; analyse rapide par extraction, ou IA open source exécutée sur l'appareil (WebLLM : Qwen2.5, Phi-3.5), sans envoi du document
+- Extraction de données : parties, personnes, dates, montants, délais, références, identifiants et coordonnées relevés en tableau, export Excel, fiche de synthèse par l'IA locale
 - Comparaison de deux PDF : différences de texte mot à mot et différences visuelles (images, tracés, mise en forme), vue côte à côte, liste des changements, rapport exportable
 - Caviardage réel : le contenu masqué est supprimé du fichier enregistré
 - Signature numérique avec certificat (.p12/.pfx, PKCS#7 SHA-256), mention visible facultative, création d'un certificat auto-signé

@@ -277,6 +277,12 @@ dialog h2 { margin: 0; padding: 18px 20px 4px; font: 600 18px/1.25 var(--font-ui
 .ai-row { display: flex; gap: 8px; align-items: flex-end; }
 .ai-row textarea { flex: 1; min-width: 0; resize: none; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); padding: 7px 9px; font-size: 14px; line-height: 1.35; }
 .ai-row textarea:focus { outline: none; border-color: var(--accent); }
+/* relevé de données de l'assistant */
+.ex-cat { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
+.ex-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; font-size: 13px; }
+.ex-row { padding: 4px 0; } .ex-row strong { font-weight: 600; overflow-wrap: anywhere; }
+.ex-row small, .ex-more { display: block; color: var(--muted); font-size: 12px; line-height: 1.35; }
+.ex-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 12px; }
 body.with-assistant #btn-assistant { background: var(--marker); color: var(--marker-ink); }
 body.organize #assistant { display: none; }
 

@@ -208,6 +208,15 @@ const EXACT = new Map(Object.entries({
   "À l'inverse, l'outil « Correcteur » pose un simple cache blanc : pratique pour masquer une": 'By contrast, the "Whiteout" tool only lays a white patch: handy to hide a',
   "mention avant d'écrire par-dessus, mais le contenu d'origine reste dans le fichier.": 'mention before writing over it, but the original content stays in the file.',
   'Texte ajouté': 'Added text',
+  // extraction de données
+  'Extraire les données': 'Extract data', 'Résumer': 'Summarise', 'Relever les parties, dates, montants, références…': 'Pick out parties, dates, amounts, references…',
+  'Relevé automatique : vérifiez les valeurs importantes dans le texte.': 'Automatic extraction: check the important values in the text.',
+  "Aucune donnée structurée (date, montant, référence, nom…) n'a été relevée dans ce document.": 'No structured data (date, amount, reference, name…) was found in this document.',
+  'Exporter vers Excel': 'Export to Excel', 'Rédiger une fiche de synthèse': 'Write a fact sheet',
+  "La fiche de synthèse est rédigée par une IA locale : choisissez-en une dans le menu du haut de ce panneau, puis cliquez de nouveau. Le relevé ci-dessus, lui, ne dépend d'aucune IA.": 'The fact sheet is written by a local AI: pick one in the menu at the top of this panel, then click again. The extraction above does not depend on any AI.',
+  'Sociétés et organismes': 'Companies and organisations', 'Personnes': 'People', 'Dates': 'Dates', 'Montants': 'Amounts', 'Pourcentages': 'Percentages', 'Durées et délais': 'Durations and deadlines',
+  'Références': 'References', 'Identifiants': 'Identifiers', 'Coordonnées': 'Contact details',
+  'Données': 'Data', 'Catégorie': 'Category', 'Valeur': 'Value', 'Valeur normalisée': 'Normalised value', 'Unité': 'Unit', 'Contexte': 'Context',
   // mises à jour
   'Mettre à jour': 'Update', 'Plus tard': 'Later', "Recharger l'application": 'Reload the app', 'Mettre à jour Folio ?': 'Update Folio?', 'Mettre à jour maintenant': 'Update now',
   "La mise à jour recharge l'application : les modifications non enregistrées du document ouvert seront perdues. Enregistrez d'abord si besoin.": 'Updating reloads the app: unsaved changes to the open document will be lost. Save first if needed.',
@@ -299,6 +308,8 @@ p(/^« (.*) » n'est pas une image lisible\.$/, (m) => `"${m[1]}" is not a reada
 p(/^Une nouvelle version de Folio est disponible \(version (\d+), vous utilisez la (\d+)\)\.$/, (m) => `A new version of Folio is available (version ${m[1]}, you are using ${m[2]}).`);
 p(/^Folio est à jour \(version (\d+)\)\.$/, (m) => `Folio is up to date (version ${m[1]}).`);
 p(/^Rechercher une mise à jour \(version (\d+)\)$/, (m) => `Check for updates (version ${m[1]})`);
+p(/^(\d+) éléments relevés dans le document$/, (m) => `${m[1]} items found in the document`);
+p(/^(\d+) autres dans l'export Excel$/, (m) => `${m[1]} more in the Excel export`);
 p(/^Page (\d+) sur (\d+)$/, (m) => `Page ${m[1]} of ${m[2]}`);
 // rapport de comparaison
 p(/^- Premier document : (.*)$/, (m) => `- First document: ${m[1]}`);
