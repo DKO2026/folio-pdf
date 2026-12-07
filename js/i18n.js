@@ -173,7 +173,8 @@ const EXACT = new Map(Object.entries({
   'Extraits du document choisis par calcul : instantané, fonctionne partout, sans reformulation.': 'Excerpts from the document picked by computation: instant, works everywhere, no rewording.',
   'Résumer le document': 'Summarise the document', 'Demander': 'Ask', 'Posez une question sur le document…': 'Ask a question about the document…', 'Question': 'Question',
   "Demandez un résumé du document ouvert, ou posez une question précise : l'assistant répond à partir du texte et indique les pages.": 'Ask for a summary of the open document, or ask a precise question: the assistant answers from the text and cites the pages.',
-  'Modèle prêt.': 'Model ready.', 'Demande arrêtée.': 'Request stopped.', 'Ce modèle sera chargé à la prochaine demande.': 'This model will be loaded on the next request.',
+  'Modèle prêt.': 'Model ready.', 'Rédaction en cours…': 'Writing…',
+  "C'est normal sur un ordinateur sans carte graphique dédiée. Pour aller plus vite : choisissez un modèle plus léger, ou l'analyse rapide, qui est instantanée.": 'This is normal on a computer without a dedicated graphics card. To go faster: pick a lighter model, or quick analysis, which is instant.', 'Demande arrêtée.': 'Request stopped.', 'Ce modèle sera chargé à la prochaine demande.': 'This model will be loaded on the next request.',
   "J'ai sélectionné à la place :": 'I selected instead:', 'Relancez votre demande.': 'Run your request again.',
   'Qwen2.5 0.5B (≈ 400 Mo, qualité limitée)': 'Qwen2.5 0.5B (≈ 400 MB, limited quality)', 'Qwen2.5 1.5B (≈ 1 Go)': 'Qwen2.5 1.5B (≈ 1 GB)', 'Phi-3.5 mini (≈ 2,3 Go)': 'Phi-3.5 mini (≈ 2.3 GB)',
   "**Impossible d'utiliser l'IA locale.**": '**Cannot use the local AI.**', "L'analyse rapide reste disponible dans le menu du haut de ce panneau.": 'Quick analysis is still available in the menu at the top of this panel.',
@@ -310,6 +311,8 @@ p(/^Folio est à jour \(version (\d+)\)\.$/, (m) => `Folio is up to date (versio
 p(/^Rechercher une mise à jour \(version (\d+)\)$/, (m) => `Check for updates (version ${m[1]})`);
 p(/^(\d+) éléments relevés dans le document$/, (m) => `${m[1]} items found in the document`);
 p(/^(\d+) autres dans l'export Excel$/, (m) => `${m[1]} more in the Excel export`);
+p(/^Le modèle lit le document… (\d+) s$/, (m) => `The model is reading the document… ${m[1]} s`);
+p(/^Modèle prêt : (.*) · dernière réponse en (\d+) s$/, (m) => `${tr('Modèle prêt : ' + m[1])} · last answer in ${m[2]} s`);
 p(/^Page (\d+) sur (\d+)$/, (m) => `Page ${m[1]} of ${m[2]}`);
 // rapport de comparaison
 p(/^- Premier document : (.*)$/, (m) => `- First document: ${m[1]}`);

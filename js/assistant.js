@@ -133,9 +133,9 @@ function detectQ(q, fallback) {
 // ---------- IA locale (WebLLM, WebGPU) ----------
 export const MODELS = {
   quick: { label: 'Analyse rapide, instantanée (sans IA)' },
-  'Qwen2.5-0.5B-Instruct': { label: 'IA locale très légère : Qwen2.5 0.5B (≈ 400 Mo, qualité limitée)', size: '400 Mo' },
-  'Qwen2.5-1.5B-Instruct': { label: 'IA locale : Qwen2.5 1.5B (≈ 1 Go)', size: '1 Go' },
-  'Phi-3.5-mini-instruct': { label: 'IA locale plus précise : Phi-3.5 mini (≈ 2,3 Go)', size: '2,3 Go' },
+  'Qwen2.5-0.5B-Instruct': { label: 'IA locale très légère : Qwen2.5 0.5B (≈ 400 Mo, qualité limitée)', size: '400 Mo', budget: 3600 },
+  'Qwen2.5-1.5B-Instruct': { label: 'IA locale : Qwen2.5 1.5B (≈ 1 Go)', size: '1 Go', budget: 6000 },
+  'Phi-3.5-mini-instruct': { label: 'IA locale plus précise : Phi-3.5 mini (≈ 2,3 Go)', size: '2,3 Go', budget: 8200 },
 };
 let engine = null, engineKey = null, webllm = null, worker = null;
 const ORDER = ['Phi-3.5-mini-instruct', 'Qwen2.5-1.5B-Instruct', 'Qwen2.5-0.5B-Instruct', 'quick'];   // du plus exigeant au plus léger
@@ -172,7 +172,7 @@ const SYS = {
 };
 const BUDGET = 8200;   // caractères d'extraits envoyés au modèle (fenêtre de 4 096 jetons)
 
-async function llmContextForSummary(doc) {
+async function llmContextForSummary(doc, BUDGET) {
   if (doc.chars <= BUDGET) return doc.list.map((p) => `[p. ${p.page}] ${p.head ? p.head + ' — ' : ''}${p.text}`).join('\n');
   // document long : on garde les titres et les phrases les plus représentatives, dans l'ordre
   const pts = keySentences(doc, 60); let out = '', used = 0;
@@ -183,7 +183,7 @@ async function llmContextForSummary(doc) {
 let abortNow = null;                                   // rejette l'attente en cours (arrêt demandé ou fil d'exécution tombé)
 const guarded = (p) => { const a = new Promise((_, rej) => { abortNow = rej; }); a.catch(() => {}); return Promise.race([p, a]); };
 async function* generate(messages) {
-  const stream = await guarded(engine.chat.completions.create({ messages, stream: true, temperature: 0.2, max_tokens: 700 }));
+  const stream = await guarded(engine.chat.completions.create({ messages, stream: true, temperature: 0.2, max_tokens: 600 }));
   const it = stream[Symbol.asyncIterator]();
   for (;;) {
     const r = await guarded(it.next());
@@ -269,6 +269,7 @@ async function ask(kind, question) {
   if (!S.pages.length) return;
   if (kind === 'fiche' && !lastExtract?.length) return;
   if (kind === 'fiche' && model === 'quick') { addMsg('bot', tr('La fiche de synthèse est rédigée par une IA locale : choisissez-en une dans le menu du haut de ce panneau, puis cliquez de nouveau. Le relevé ci-dessus, lui, ne dépend d\'aucune IA.')); return; }
+  let ticker = 0;
   busyNow = true; stopFlag = false; $('#ai-send').disabled = $('#ai-sum').disabled = true;
   addMsg('user', kind === 'fiche' ? tr('Rédiger une fiche de synthèse') : kind === 'sum' ? (langSel === 'en' || (langSel === 'auto' && uiLang === 'en') ? 'Summarise this document' : 'Résumer ce document') : question);
   const out = addMsg('bot', '…');
@@ -282,6 +283,7 @@ async function ask(kind, question) {
       $('#ai-stop').hidden = false;
       await guarded(loadModel(model, (f, t) => { status.hidden = false; status.textContent = f < 1 ? `Chargement du modèle : ${Math.round(f * 100)} %` + (/cache/i.test(t) ? ' (depuis le cache)' : ' (téléchargement unique)') : 'Modèle prêt.'; }));
       status.textContent = 'Modèle prêt : ' + shortName(model); $('#ai-stop').hidden = false;
+      const BUDGET = MODELS[model].budget || 6000;
       let ctx, user;
       if (kind === 'fiche') {
         // la fiche s'appuie sur le relevé (fiable) et sur le début du document (nature, objet)
@@ -290,7 +292,7 @@ async function ask(kind, question) {
         user = lang === 'en' ? `Beginning of the document "${S.name}":\n${intro}\n\nData extracted from the whole document:\n${ctx}\nWrite a short fact sheet with these headings: Nature of the document, Parties and their role, Purpose, Main amounts, Key dates and deadlines. Use only the elements above.`
           : `Début du document « ${S.name} » :\n${intro}\n\nDonnées relevées dans l'ensemble du document :\n${ctx}\nRédige une fiche de synthèse courte avec ces rubriques : Nature du document, Parties et leur rôle, Objet, Montants principaux, Dates et échéances clés. N'utilise que les éléments ci-dessus.`;
       } else if (kind === 'sum') {
-        ctx = await llmContextForSummary(doc);
+        ctx = await llmContextForSummary(doc, BUDGET);
         user = lang === 'en' ? `Excerpts from the document "${S.name}" (${S.pages.length} pages):\n\n${ctx}\n\nWrite a structured summary: one overall sentence, then 4 to 6 key points as a bulleted list, each with its page.`
           : `Extraits du document « ${S.name} » (${S.pages.length} pages) :\n\n${ctx}\n\nRédige un résumé structuré : une phrase d'ensemble, puis 4 à 6 points clés sous forme de liste à puces, chacun avec sa page.`;
       } else {
@@ -299,17 +301,28 @@ async function ask(kind, question) {
         if (!ctx) ctx = doc.list.slice(0, 8).map((p) => `[p. ${p.page}] ${p.text}`).join('\n').slice(0, BUDGET * 0.6);
         user = lang === 'en' ? `Excerpts from the document:\n\n${ctx}\n\nQuestion: ${question}` : `Extraits du document :\n\n${ctx}\n\nQuestion : ${question}`;
       }
-      let acc = '';
+      let acc = ''; const t0 = Date.now(), wait = (sec) => tr(`Le modèle lit le document… ${sec} s`);
+      status.hidden = false; status.textContent = `Le modèle lit le document… 0 s`; render(out, wait(0));
+      ticker = setInterval(() => {
+        if (acc) return;
+        const sec = Math.round((Date.now() - t0) / 1000);
+        status.textContent = `Le modèle lit le document… ${sec} s`;
+        render(out, wait(sec) + (sec >= 20 ? '\n\n' + tr('C\'est normal sur un ordinateur sans carte graphique dédiée. Pour aller plus vite : choisissez un modèle plus léger, ou l\'analyse rapide, qui est instantanée.') : ''));
+      }, 1000);
+      let n = 0;
       for await (const t of generate([{ role: 'system', content: SYS[lang] }, { role: 'user', content: user }])) {
-        acc += t; render(out, acc); const log = $('#ai-log'); log.scrollTop = log.scrollHeight;
+        acc += t; n++; status.textContent = 'Rédaction en cours…';
+        render(out, acc); const log = $('#ai-log'); log.scrollTop = log.scrollHeight;
         if (stopFlag) { try { engine.interruptGenerate(); } catch {} break; }
       }
+      const total = Math.round((Date.now() - t0) / 1000);
+      status.textContent = `Modèle prêt : ${shortName(model)} · dernière réponse en ${total} s`;
       if (!acc.trim()) render(out, lang === 'en' ? 'The model returned no answer.' : 'Le modèle n\'a renvoyé aucune réponse.');
     }
   } catch (e) {
     if (stopFlag) {   // arrêt demandé par l'utilisateur : ce n'est pas une erreur
       dropEngine(); $('#ai-status').hidden = true;
-      const t = out.textContent.trim(); if (!t || t === '…') render(out, tr('Demande arrêtée.'));
+      const t = out.textContent.trim(); if (!t || t === '…' || /^(Le modèle lit|The model is reading)/.test(t)) render(out, tr('Demande arrêtée.'));
       return;
     }
     console.error(e);
@@ -327,7 +340,7 @@ async function ask(kind, question) {
     }
     const status = $('#ai-status'); status.hidden = true;
     render(out, tr('**Impossible d\'utiliser l\'IA locale.**') + ' ' + tr(why) + '\n\n' + hint);
-  } finally { busyNow = false; $('#ai-send').disabled = $('#ai-sum').disabled = false; $('#ai-stop').hidden = true; }
+  } finally { clearInterval(ticker); busyNow = false; $('#ai-send').disabled = $('#ai-sum').disabled = false; $('#ai-stop').hidden = true; }
 }
 
 export function toggle(force) {
