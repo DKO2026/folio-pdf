@@ -1,6 +1,6 @@
 // Folio — interface : commandes, barres d'outils, dialogues, ouverture des fichiers
 import { S, $, $$, h, on, emit, toast, busy, PDFLib, addSource, setPasswordPrompt, resetHistory, undo, redo, canUndo, canRedo,
-  pushUndo, uid, findAnnot, saveFile as saveFileBase, baseName, pageText, fileToDataURL, normalizeImage, addAsset, inHost } from './core.js';
+  pushUndo, uid, findAnnot, saveFile as saveFileBase, baseName, takeHistory, setHistory, pageText, fileToDataURL, normalizeImage, addAsset, inHost } from './core.js';
 import { initViewer, rebuild, scrollToPage, currentPage, setScale, fit, zoomBy, runSearch, stepSearch, search } from './viewer.js';
 import { initAnnots, setTool, deleteSelected, duplicateSelected, nudge, applyStyle, highlightSelection, redrawAll, select, copySelected, pasteAnnot, pasteImageAsset, hasClip } from './annots.js';
 import { initSidebar, renderThumbs, targets, rotatePages, deletePages, duplicatePages, insertBlank, insertFiles, extractPages, loadFile } from './sidebar.js';
@@ -107,28 +107,87 @@ async function adopt(src, name, sample) {
   S.zoomMode = 'fit-width';
   $('#viewer').scrollTop = 0;
   $('#docname').value = S.name; $('#sample-chip').hidden = !sample;
-  rebuild(false); renderThumbs(); emit('doc'); emit('annots-edited'); emit('page', 0);
+  rebuild(false); renderThumbs(); emit('doc'); emit('annots-edited'); emit('page', 0); renderTabs();
   if (!sample) (async () => {
     const first = S.pages.slice(0, 3); let n = 0;
     for (const p of first) n += await textLength(p);
     if (n === 0 && S.pages[0] === first[0]) toast('Ce document semble scanné : cliquez sur « OCR » pour rendre son texte sélectionnable et cherchable.');
   })();
 }
-async function openHere(files) {
-  if (S.sample || !S.pages.length || !S.dirty) return openDocument(files);
-  const r = await confirmBox('Ouvrir un autre document ?', 'Le document en cours contient des modifications non enregistrées.', 'Ouvrir à la place', { label: 'Ajouter à la fin', value: 'append' });
-  if (r === 'append') return insertFiles(files, S.pages.length);
-  if (r) return openDocument(files);
+// ---------- Onglets : plusieurs documents dans la même fenêtre ----------
+// Le document affiché vit dans S ; les autres sont rangés dans leur onglet et repris tels quels au retour.
+const tabs = []; let cur = { id: uid() }; tabs.push(cur);
+let welcome = null;
+const DOCKEYS = ['sources', 'reg', 'pages', 'primary', 'name', 'sample', 'meta', 'saveHandle', 'dirty', 'zoomMode', 'scale'];
+function stash() {
+  if (!cur) return;
+  for (const k of DOCKEYS) cur[k] = S[k];
+  cur.scroll = $('#viewer').scrollTop; cur.hist = takeHistory();
 }
-// Chaque document a sa fenêtre : le premier remplace l'exemple d'accueil, les autres s'ouvrent à côté.
-// Un document déjà ouvert n'est jamais remplacé sans que l'utilisateur le demande.
-async function requestOpen(files, allNew = false) {
+const tabName = (t) => (t === cur ? S.name : t.name) || '';
+const tabDirty = (t) => (t === cur ? S.dirty && !S.sample : t.dirty && !t.sample);
+const anyDirty = () => tabs.some(tabDirty);
+function closeSources(map) { for (const s of map?.values() || []) { try { s.pdf.loadingTask.destroy(); } catch {} } }
+function activate(tab) {
+  if (!tab || tab === cur) return;
+  select(null); if (S.tool !== 'select') setTool('select');
+  stash(); cur = tab;
+  for (const k of DOCKEYS) S[k] = tab[k];
+  S.sel = null; S.selPages.clear();
+  setHistory(tab.hist); tab.hist = null;
+  $('#docname').value = S.name; $('#sample-chip').hidden = !S.sample; document.title = S.sample ? 'Folio PDF' : S.name + ' · Folio';
+  rebuild(false); renderThumbs(); emit('doc'); emit('annots-edited'); emit('page', 0); renderTabs();
+  if ($('#search').value) runSearch($('#search').value);
+  const y = tab.scroll || 0; requestAnimationFrame(() => { $('#viewer').scrollTop = y; });
+}
+// Ouvre un fichier dans un nouvel onglet ; si l'ouverture échoue, on revient à l'onglet précédent.
+async function openInTab(file) {
+  const prev = cur;
+  stash(); cur = { id: uid() }; tabs.push(cur);
+  S.sources = new Map(); S.reg = new Map(); S.pages = []; S.dirty = false; S.sample = false; S.saveHandle = null; setHistory(null);
+  rebuild(false); renderThumbs();
+  await openDocument([file]);
+  if (S.pages.length) return cur;
+  const failed = cur; tabs.splice(tabs.indexOf(failed), 1); cur = null; activate(prev);
+  return null;
+}
+async function closeTab(tab = cur) {
+  if (tabDirty(tab) && !(await confirmBox('Fermer ce document ?', `« ${tabName(tab)} » contient des modifications non enregistrées.`, 'Fermer sans enregistrer'))) return;
+  const i = tabs.indexOf(tab); if (i < 0) return;
+  if (tab !== cur) { closeSources(tab.sources); tabs.splice(i, 1); renderTabs(); return; }
+  select(null);
+  if (tabs.length === 1) {   // dernier document : retour à l'exemple d'accueil
+    closeSources(S.sources); S.sources = new Map(); S.reg = new Map(); S.pages = [];
+    await welcome(); return;
+  }
+  closeSources(S.sources); tabs.splice(i, 1); cur = null;
+  activate(tabs[Math.min(i, tabs.length - 1)]);
+}
+function stepTab(d) { if (tabs.length > 1) activate(tabs[(tabs.indexOf(cur) + d + tabs.length) % tabs.length]); }
+function renderTabs() {
+  const bar = $('#tabs'); if (!bar) return;
+  bar.hidden = tabs.length < 2;
+  if (bar.hidden) { bar.replaceChildren(); return; }
+  bar.replaceChildren(...tabs.map((t) => h('div', { class: 'tab' + (t === cur ? ' on' : '') + (tabDirty(t) ? ' dirty' : ''), role: 'tab', tabindex: '0', 'aria-selected': String(t === cur), title: tabName(t), dataset: { tab: t.id },
+    onclick: (e) => { if (!e.target.closest('.tclose')) activate(t); },
+    onauxclick: (e) => { if (e.button === 1) { e.preventDefault(); closeTab(t); } },
+    onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); activate(t); } } },
+    h('span', { class: 'tname', text: tabName(t).replace(/\.pdf$/i, '') }),
+    h('button', { type: 'button', class: 'tclose', 'aria-label': 'Fermer le document', title: 'Fermer le document', text: '×', onclick: () => closeTab(t) }))),
+    h('button', { type: 'button', class: 'tadd', 'aria-label': 'Ouvrir un autre document', title: 'Ouvrir un autre document', text: '+', onclick: () => $('#file-open').click() }));
+  bar.querySelector('.tab.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+// Chaque fichier ouvert reçoit son onglet ; le premier remplace l'exemple d'accueil.
+// Un document déjà ouvert n'est jamais remplacé. « Ouvrir dans une nouvelle fenêtre » reste possible à la demande.
+async function requestOpen(files, windows = false) {
   files = [...files]; if (!files.length) return;
-  if (inHost) return openHere(files);
-  const here = !allNew && (S.sample || !S.pages.length) ? files[0] : null;
-  const blocked = files.filter((f) => f !== here && !newWindow(f));
-  if (here) await openDocument([here]);
-  if (blocked.length) await blockedDialog(blocked);
+  if (windows && !inHost) { const blocked = files.filter((f) => !newWindow(f)); if (blocked.length) await blockedDialog(blocked); return; }
+  let first = null;
+  for (const f of files) {
+    if (S.sample || !S.pages.length) { await openDocument([f]); if (!S.sample && S.pages.length) first ??= cur; }
+    else { const t = await openInTab(f); first ??= t; }
+  }
+  if (first && files.length > 1) activate(first);
 }
 const sent = new Map();   // jeton de fenêtre → fichier à lui transmettre (ou null)
 function newWindow(file = null) {
@@ -147,9 +206,9 @@ async function blockedDialog(files) {
   const r = await dialog({
     id: 'win-dialog', title: files.length > 1 ? 'Ouvrir chaque document dans sa fenêtre' : 'Ouvrir dans une nouvelle fenêtre',
     body: [h('p', { text: 'Le navigateur n\'ouvre qu\'une fenêtre par clic. Cliquez sur chaque document pour l\'ouvrir dans sa propre fenêtre.' }), list],
-    ok: 'Fermer', cancel: null, extra: files.length === 1 ? { label: 'Ouvrir ici à la place', value: 'here' } : null,
+    ok: 'Fermer', cancel: null, extra: { label: 'Ouvrir en onglets', value: 'here' },
   });
-  if (r === 'here') await openHere(files);
+  if (r === 'here') await requestOpen(files);
 }
 
 async function makeSample() {
@@ -369,7 +428,7 @@ async function metaDialog() {
 const pdfName = (suffix = '') => (S.name.trim() || 'document').replace(/\.pdf$/i, '') + suffix + '.pdf';
 const fmtSize = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') + ' Mo' : Math.max(1, Math.round(n / 1024)) + ' ko');
 const canPick = !inHost && typeof window.showSaveFilePicker === 'function';
-function setName(n) { S.name = n; $('#docname').value = n; document.title = n + ' · Folio'; }
+function setName(n) { S.name = n; $('#docname').value = n; document.title = n + ' · Folio'; renderTabs(); }
 // Où écrire : { handle } (fichier choisi sur le disque), { name } (téléchargement) ou null (abandon).
 // Le sélecteur est appelé avant la préparation du PDF, tant que le clic de l'utilisateur est encore « frais ».
 async function saveTarget(opts, as) {
@@ -417,7 +476,7 @@ async function save(opts, as = false) {
     if (okSave && opts?.sign) toast('Document signé par ' + opts.sign.cert.name + (opts.sign.tsa ? ', avec horodatage certifié' : '') + '. Ne le modifiez plus : toute modification invaliderait la signature.', 'ok');
     if (okSave && opts?.password) toast('PDF protégé par mot de passe.', 'ok');
     if (okSave && exportInfo.ocrSkipped) toast(`${exportInfo.ocrSkipped} mots reconnus par OCR n'ont pas pu être inscrits dans le PDF (écriture sans police intégrable).`);
-    if (okSave) { S.dirty = false; if (hasRedact) toast('Les zones caviardées ont été supprimées du fichier (pages concernées converties en image).', 'ok'); }
+    if (okSave) { S.dirty = false; renderTabs(); if (hasRedact) toast('Les zones caviardées ont été supprimées du fichier (pages concernées converties en image).', 'ok'); }
   });
 }
 async function convertTo(format) {
@@ -608,6 +667,8 @@ const CMDS = [
   { id: 'open', label: 'Ouvrir un fichier…', key: 'Ctrl+O', run: () => $('#file-open').click() },
   { id: 'open-new', label: 'Ouvrir dans une nouvelle fenêtre…', key: 'Ctrl+Maj+O', run: () => $('#file-open-new').click() },
   { id: 'new-window', label: 'Nouvelle fenêtre', run: () => { if (!newWindow()) toast('Le navigateur bloque les nouvelles fenêtres : autorisez-les pour ce site (icône dans la barre d\'adresse).', 'error'); } },
+  { id: 'close-tab', label: 'Fermer le document', run: () => closeTab() },
+  { id: 'next-tab', label: 'Document suivant', key: 'F6', run: () => stepTab(1) }, { id: 'prev-tab', label: 'Document précédent', key: 'Maj+F6', run: () => stepTab(-1) },
   { id: 'save', label: 'Enregistrer le PDF', key: 'Ctrl+S', run: () => save() },
   { id: 'save-as', label: 'Enregistrer sous…', key: 'Ctrl+Maj+S', run: () => save(undefined, true) },
   { id: 'cut', label: 'Couper', key: 'Ctrl+X', run: () => copyCmd(true) }, { id: 'copy', label: 'Copier', key: 'Ctrl+C', run: () => copyCmd(false) },
@@ -714,9 +775,9 @@ function initClipboard() {
 
 // ---------- Barre de menus ----------
 const MENUS = [
-  ['Fichier', ['open', 'open-new', 'new-window', 'scan', '-', 'save', 'save-as', 'export', 'compress', '-', '#Exporter vers', 'export-docx', 'export-xlsx', 'export-md', 'export-text', 'export-png', '-', 'print', 'meta']],
+  ['Fichier', ['open', 'open-new', 'new-window', 'scan', 'close-tab', '-', 'save', 'save-as', 'export', 'compress', '-', '#Exporter vers', 'export-docx', 'export-xlsx', 'export-md', 'export-text', 'export-png', '-', 'print', 'meta']],
   ['Édition', ['undo', 'redo', '-', 'cut', 'copy', 'paste', 'dup-annot', 'delete', '-', 'search-focus', 'palette']],
-  ['Affichage', ['zoomin', 'zoomout', 'fit-width', 'fit-page', '-', 'night', 'theme', 'fullscreen', '-', 'read', 'lang']],
+  ['Affichage', ['zoomin', 'zoomout', 'fit-width', 'fit-page', '-', 'night', 'theme', 'fullscreen', '-', 'next-tab', 'prev-tab', '-', 'read', 'lang']],
   ['Pages', ['organize', '-', 'rotate-left', 'rotate-right', '-', 'insert-blank', 'insert-files', 'duplicate-pages', 'delete-pages', '-', 'extract', 'split', '-', 'number', 'watermark']],
   ['Outils', ['assistant', '-', 'ocr', 'clean', 'compare', '-', '#Signer et marquer', 'sign', 'certsign', 'stamp', 'image', '-', '#Corriger', 't-edit', 't-whiteout', 't-redact']],
   ['Aide', ['shortcuts', '-', 'install', 'update', 'reload']],
@@ -732,7 +793,7 @@ let menuBtn = null;
 function closeMenu() { $('#menu').hidden = true; menuBtn?.classList.remove('open'); menuBtn?.setAttribute('aria-expanded', 'false'); menuBtn = null; }
 function showMenu(btn, focusFirst = false) {
   const m = $('#menu'), ids = MENUS[+btn.dataset.menu][1];
-  const off = { undo: !canUndo(), redo: !canRedo(), cut: !S.sel, 'dup-annot': !S.sel, delete: !S.sel, print: inHost, 'new-window': inHost, 'open-new': inHost,
+  const off = { undo: !canUndo(), redo: !canRedo(), cut: !S.sel, 'dup-annot': !S.sel, delete: !S.sel, print: inHost, 'new-window': inHost, 'open-new': inHost, 'next-tab': tabs.length < 2, 'prev-tab': tabs.length < 2, 'close-tab': S.sample && tabs.length < 2,
     'duplicate-pages': !S.pages.length, 'delete-pages': !S.pages.length };
   m.replaceChildren(...ids.map((id) => {
     if (id === '-') return h('hr');
@@ -854,7 +915,7 @@ function init() {
   $('#thumbs').addEventListener('drop', () => { depth = 0; dz.hidden = true; }, true);
 
   // navigation, zoom, recherche
-  $('#docname').addEventListener('change', (e) => { S.name = e.target.value.trim() || 'document.pdf'; S.saveHandle = null; document.title = S.name + ' · Folio'; });   // nouveau nom : le prochain enregistrement redemandera l'emplacement
+  $('#docname').addEventListener('change', (e) => { S.name = e.target.value.trim() || 'document.pdf'; S.saveHandle = null; document.title = S.name + ' · Folio'; renderTabs(); });   // nouveau nom : le prochain enregistrement redemandera l'emplacement
   $('#docname').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); });
   $('#pageno').addEventListener('change', (e) => { const n = parseInt(e.target.value, 10); if (n >= 1) scrollToPage(n - 1); else e.target.value = currentPage() + 1; });
   $('#pageno').addEventListener('focus', (e) => e.target.select());
@@ -887,6 +948,7 @@ function init() {
   addEventListener('keydown', (e) => {
     const typing = e.target.closest?.('input, textarea, select, [contenteditable]');
     const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
+    if (e.key === 'F6' && !mod && !e.altKey && tabs.length > 1) { e.preventDefault(); stepTab(e.shiftKey ? -1 : 1); return; }
     if (mod) {
       const map = e.shiftKey ? { o: 'open-new', s: 'save-as' } : { o: 'open', s: 'save', p: 'print', k: 'palette', f: 'search-focus' };
       if (map[k]) { e.preventDefault(); run(map[k]); return; }
@@ -906,10 +968,11 @@ function init() {
     const keys = { i: 'assistant', v: 't-select', e: 't-edit', h: 't-highlight', t: 't-text', n: 't-note', d: 't-ink', r: 't-rect', o: 't-ellipse', l: 't-line', a: 't-arrow', g: 'organize', '+': 'zoomin', '=': 'zoomin', '-': 'zoomout', '?': 'shortcuts' };
     if (keys[k]) { e.preventDefault(); run(keys[k]); }
   });
-  addEventListener('beforeunload', (e) => { if (S.dirty && !S.sample && !inHost) e.preventDefault(); });
+  addEventListener('beforeunload', (e) => { if (anyDirty() && !inHost) e.preventDefault(); });
+  let wasDirty = false; on('history', () => { if (tabs.length > 1 && S.dirty !== wasDirty) renderTabs(); wasDirty = S.dirty; });
 
   updateTools(); emit('history');
-  const welcome = () => busy('Préparation', async () => {
+  welcome = () => busy('Préparation', async () => {
     const r = await addSource(await makeSample(), tr('Bienvenue dans Folio.pdf'));
     S.pages = r.pages;
     await adopt(r.src, tr('Bienvenue dans Folio.pdf'), true);
@@ -960,11 +1023,11 @@ async function checkUpdate(manual) {
   } else if (manual) toast(latest ? `Folio est à jour (version ${VERSION}).` : 'Impossible de vérifier : pas de connexion.', latest ? 'ok' : '');
 }
 async function applyUpdate() {
-  if (S.dirty && !S.sample) {
-    const ok = await confirmBox('Mettre à jour Folio ?', 'La mise à jour recharge l\'application : les modifications non enregistrées du document ouvert seront perdues. Enregistrez d\'abord si besoin.', 'Mettre à jour maintenant');
+  if (anyDirty()) {
+    const ok = await confirmBox('Mettre à jour Folio ?', 'La mise à jour recharge l\'application : les modifications non enregistrées des documents ouverts seront perdues. Enregistrez d\'abord si besoin.', 'Mettre à jour maintenant');
     if (!ok) return;
   }
-  S.dirty = false;
+  S.dirty = false; for (const t of tabs) t.dirty = false;
   try { const reg = await navigator.serviceWorker?.getRegistration(); await reg?.update(); } catch {}
   location.reload();
 }

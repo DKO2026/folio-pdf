@@ -33,7 +33,8 @@ export function renderThumbs() {
 }
 
 async function paintThumb(t) {
-  const p = S.reg.get(t.dataset.id), key = p.id + ':' + p.rot, sheet = t.firstChild;
+  const p = S.reg.get(t.dataset.id); if (!p) return;   // vignette d'un document qui n'est plus affiché
+  const key = p.id + ':' + p.rot, sheet = t.firstChild;
   let c = thumbCache.get(key);
   if (!c) {
     const [bw] = p.rot % 180 ? [p.h] : [p.w];

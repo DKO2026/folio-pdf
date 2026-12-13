@@ -220,7 +220,7 @@ const EXACT = new Map(Object.entries({
   'Données': 'Data', 'Catégorie': 'Category', 'Valeur': 'Value', 'Valeur normalisée': 'Normalised value', 'Unité': 'Unit', 'Contexte': 'Context',
   // mises à jour
   'Mettre à jour': 'Update', 'Plus tard': 'Later', "Recharger l'application": 'Reload the app', 'Mettre à jour Folio ?': 'Update Folio?', 'Mettre à jour maintenant': 'Update now',
-  "La mise à jour recharge l'application : les modifications non enregistrées du document ouvert seront perdues. Enregistrez d'abord si besoin.": 'Updating reloads the app: unsaved changes to the open document will be lost. Save first if needed.',
+  "La mise à jour recharge l'application : les modifications non enregistrées des documents ouverts seront perdues. Enregistrez d'abord si besoin.": 'Updating reloads the app: unsaved changes to the open document will be lost. Save first if needed.',
   'Impossible de vérifier : pas de connexion.': 'Cannot check: no connection.', 'Dans cette vue, la mise à jour se fait en rechargeant la page.': 'In this view, update by reloading the page.',
   // numérisation et nettoyage
   'Numériser': 'Scan', 'Nettoyer': 'Clean up', 'Numériser un document papier à partir de photos': 'Scan a paper document from photos',
@@ -275,12 +275,17 @@ const EXACT = new Map(Object.entries({
   'Assistant : résumé, questions, données': 'Assistant: summary, questions, data',
   'Word (.docx)': 'Word (.docx)', 'Excel (.xlsx)': 'Excel (.xlsx)', 'Markdown (.md)': 'Markdown (.md)', 'Texte brut (.txt)': 'Plain text (.txt)', 'Page courante en image (.png)': 'Current page as image (.png)',
   'Ctrl+Maj+S': 'Ctrl+Shift+S', 'Ctrl+Maj+O': 'Ctrl+Shift+O',
+  // onglets
+  'Documents ouverts': 'Open documents', 'Fermer le document': 'Close document', 'Ouvrir un autre document': 'Open another document',
+  'Document suivant': 'Next document', 'Document précédent': 'Previous document', 'Maj+F6': 'Shift+F6', 'Ouvrir en onglets': 'Open as tabs',
+  'Fermer ce document ?': 'Close this document?', 'Fermer sans enregistrer': 'Close without saving',
 }));
 
 const P = [];
 const p = (re, fn) => P.push([re, fn]);
 p(/^(\d+) pages?$/, (m) => `${m[1]} page${s(m[1])}`);
 p(/^Fichier enregistré : (.*)$/, (m) => `File saved: ${m[1]}`);
+p(/^« (.*) » contient des modifications non enregistrées\.$/, (m) => `“${m[1]}” has unsaved changes.`);
 p(/^(\d+) pages copiées\.$/, (m) => `${m[1]} pages copied.`);
 p(/^(\d+) pages collées\.$/, (m) => `${m[1]} pages pasted.`);
 p(/^Enregistrement impossible ici \((.*)\)\.$/, (m) => `Cannot save here (${m[1]}).`);

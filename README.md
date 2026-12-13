@@ -24,7 +24,7 @@ Une fois installée, l'application fonctionne aussi hors ligne.
 - **Barre de menus** : Fichier, Édition, Affichage, Pages, Outils, Aide ; chaque commande avec son icône et son raccourci, navigation au clavier.
 - **Enregistrer / Enregistrer sous** (Ctrl+S, Ctrl+Maj+S) : choix du dossier et du nom dans Chrome, Edge et l'application installée ; les enregistrements suivants réécrivent le même fichier. Ailleurs, choix du nom puis téléchargement.
 - **Couper, copier, coller** (Ctrl+X, C, V) : annotations, d'une page ou d'une fenêtre à l'autre ; images du presse-papiers (captures d'écran) ; pages en mode Organiser.
-- **Plusieurs documents, chacun dans sa fenêtre** : ouvrir plusieurs fichiers d'un coup ou « Nouvelle fenêtre » ; le document en cours n'est jamais remplacé.
+- **Plusieurs documents en onglets** : chaque fichier ouvert reçoit son onglet en haut de la fenêtre (F6 pour passer de l'un à l'autre) ; annotations, annulation, zoom et position sont conservés par document. Une fenêtre séparée reste possible à la demande (Fichier › « Ouvrir dans une nouvelle fenêtre… »).
 - Lecture : défilement continu, zoom, recherche, signets, miniatures
 - Modification du texte existant : cliquez sur une ligne et réécrivez-la, la taille, la couleur, le fond et le style de police sont repris
 - Annotation : surligneur, texte, notes, dessin, formes, tampons, signature, images

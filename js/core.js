@@ -183,6 +183,10 @@ export const canUndo = () => undoStack.length > 0;
 export const canRedo = () => redoStack.length > 0;
 export function resetHistory() { undoStack.length = 0; redoStack.length = 0; S.dirty = false; emit('history'); }
 
+// Onglets : l'historique d'annulation suit le document affiché
+export const takeHistory = () => ({ undo: undoStack.splice(0), redo: redoStack.splice(0) });
+export function setHistory(hst) { undoStack.length = 0; redoStack.length = 0; if (hst) { undoStack.push(...hst.undo); redoStack.push(...hst.redo); } emit('history'); }
+
 export const pageIndexOf = (id) => S.pages.findIndex((p) => p.id === id);
 export const findAnnot = (sel) => {
   if (!sel) return null;
