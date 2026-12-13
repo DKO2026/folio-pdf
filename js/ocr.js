@@ -87,7 +87,7 @@ export async function recognizePages(pages, lang, onProgress, shouldStop) {
 }
 
 // Fabrique un contenu texte au format pdf.js : sélection, recherche, surlignage et conversions fonctionnent ensuite comme sur un PDF natif
-function apply(p, words) {
+export function apply(p, words) {
   const vp = p.proxy.getViewport({ scale: 1 }), inv = pdfjs.Util.inverseTransform(vp.transform);
   const items = [];
   words.forEach((w, i) => {

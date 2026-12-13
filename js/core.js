@@ -70,16 +70,16 @@ export async function busy(label, fn) {
 let askPassword = null;
 export const setPasswordPrompt = (fn) => (askPassword = fn);
 
-export async function addSource(bytes, name) {
+export async function addSource(bytes, name, knownPassword, knownId) {
   bytes = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   const keep = bytes.slice();
   const task = pdfjs.getDocument({
-    data: bytes,
+    data: bytes, password: knownPassword,
     cMapUrl: VENDOR + 'cmaps/', cMapPacked: true,
     standardFontDataUrl: VENDOR + 'standard_fonts/',
     wasmUrl: VENDOR + 'wasm/',
   });
-  let cancelled = false, password;
+  let cancelled = false, password = knownPassword;
   task.onPassword = (update, reason) => {
     askPassword(name, reason === pdfjs.PasswordResponses.INCORRECT_PASSWORD).then((pw) => {
       if (pw == null) { cancelled = true; task.destroy(); } else { password = pw; update(pw); }
@@ -88,7 +88,7 @@ export async function addSource(bytes, name) {
   let pdf;
   try { pdf = await task.promise; }
   catch (e) { if (cancelled) return null; throw e; }
-  const id = uid();
+  const id = knownId || uid();
   const src = { id, name, bytes: keep, pdf, password };
   S.sources.set(id, src);
   const pages = [];

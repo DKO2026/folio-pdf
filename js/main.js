@@ -12,7 +12,9 @@ import { compareWith } from './compare.js';
 import { VERSION } from './version.js';
 import { scanDialog, cleanDialog } from './scan.js';
 import { toggle as toggleAssistant } from './assistant.js';
-import { recognizePages, textLength, ocrAvailable, OCR_LANGS } from './ocr.js';
+import { recognizePages, textLength, ocrAvailable, OCR_LANGS, apply as applyOcr } from './ocr.js';
+import { sessionGet, sessionKeys, sessionWrite, sessionClear } from './session.js';
+import { makePage } from './core.js';
 import { info as exportInfo } from './exporter.js';
 import { refreshPages } from './viewer.js';
 import { pageOcr } from './core.js';
@@ -96,7 +98,7 @@ async function openDocument(files) {
     await adopt(loaded[0].src, files[0].name.replace(/\.[^.]+$/, '') + '.pdf', false);
   });
 }
-async function adopt(src, name, sample) {
+async function adopt(src, name, sample, quiet = false) {
   S.primary = src.id; S.name = name; S.sample = sample; S.sel = null; S.selPages.clear(); S.meta = null; S.saveHandle = null;
   document.title = sample ? 'Folio PDF' : name + ' · Folio';
   try {
@@ -108,7 +110,7 @@ async function adopt(src, name, sample) {
   $('#viewer').scrollTop = 0;
   $('#docname').value = S.name; $('#sample-chip').hidden = !sample;
   rebuild(false); renderThumbs(); emit('doc'); emit('annots-edited'); emit('page', 0); renderTabs();
-  if (!sample) (async () => {
+  if (!sample && !quiet) (async () => {
     const first = S.pages.slice(0, 3); let n = 0;
     for (const p of first) n += await textLength(p);
     if (n === 0 && S.pages[0] === first[0]) toast('Ce document semble scanné : cliquez sur « OCR » pour rendre son texte sélectionnable et cherchable.');
@@ -117,6 +119,7 @@ async function adopt(src, name, sample) {
 // ---------- Onglets : plusieurs documents dans la même fenêtre ----------
 // Le document affiché vit dans S ; les autres sont rangés dans leur onglet et repris tels quels au retour.
 const tabs = []; let cur = { id: uid() }; tabs.push(cur);
+let boot = null;   // démarrage terminé (session restaurée ou exemple affiché)
 let welcome = null;
 const DOCKEYS = ['sources', 'reg', 'pages', 'primary', 'name', 'sample', 'meta', 'saveHandle', 'dirty', 'zoomMode', 'scale'];
 function stash() {
@@ -136,7 +139,7 @@ function activate(tab) {
   S.sel = null; S.selPages.clear();
   setHistory(tab.hist); tab.hist = null;
   $('#docname').value = S.name; $('#sample-chip').hidden = !S.sample; document.title = S.sample ? 'Folio PDF' : S.name + ' · Folio';
-  rebuild(false); renderThumbs(); emit('doc'); emit('annots-edited'); emit('page', 0); renderTabs();
+  rebuild(false); renderThumbs(); emit('doc'); emit('annots-edited'); emit('page', 0); emit('zoom'); renderTabs();
   if ($('#search').value) runSearch($('#search').value);
   const y = tab.scroll || 0; requestAnimationFrame(() => { $('#viewer').scrollTop = y; });
 }
@@ -166,6 +169,7 @@ async function closeTab(tab = cur) {
 function stepTab(d) { if (tabs.length > 1) activate(tabs[(tabs.indexOf(cur) + d + tabs.length) % tabs.length]); }
 function renderTabs() {
   const bar = $('#tabs'); if (!bar) return;
+  scheduleSession();
   bar.hidden = tabs.length < 2;
   if (bar.hidden) { bar.replaceChildren(); return; }
   bar.replaceChildren(...tabs.map((t) => h('div', { class: 'tab' + (t === cur ? ' on' : '') + (tabDirty(t) ? ' dirty' : ''), role: 'tab', tabindex: '0', 'aria-selected': String(t === cur), title: tabName(t), dataset: { tab: t.id },
@@ -177,6 +181,98 @@ function renderTabs() {
     h('button', { type: 'button', class: 'tadd', 'aria-label': 'Ouvrir un autre document', title: 'Ouvrir un autre document', text: '+', onclick: () => $('#file-open').click() }));
   bar.querySelector('.tab.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
+// ---------- Session : les documents ouverts sont rouverts au prochain lancement ----------
+// Tout est gardé dans le navigateur de cet appareil (IndexedDB). Les fichiers d'origine et les images ne sont écrits qu'une fois.
+const isChild = /^#w-/.test(location.hash);   // fenêtre secondaire : ne touche pas à la session
+let sessionOn = true; try { sessionOn = localStorage.getItem('folio.session') !== 'off'; } catch {}
+let stored = null, restoring = false, sessionTimer = 0, sessionWarned = false;
+const docOf = (t) => (t === cur ? S : t);
+function scheduleSession() { if (!sessionOn || isChild || restoring) return; clearTimeout(sessionTimer); sessionTimer = setTimeout(saveSession, 1200); }
+async function saveSession() {
+  clearTimeout(sessionTimer);
+  if (!sessionOn || isChild || restoring) return;
+  try {
+    stored ??= new Set(await sessionKeys());
+    const docs = tabs.filter((t) => !docOf(t).sample && docOf(t).pages?.length);
+    const need = new Map();   // clé → valeur à écrire si elle n'y est pas déjà
+    const state = { v: 1, active: Math.max(0, docs.indexOf(cur)), tabs: docs.map((t) => {
+      const d = docOf(t), used = [...new Set(d.pages.map((p) => p.src))];
+      for (const p of d.pages) for (const a of p.annots) if (a.asset && S.assets.has(a.asset)) need.set('asset:' + a.asset, S.assets.get(a.asset));
+      return {
+        name: d.name, meta: d.meta, dirty: !!d.dirty, primary: d.primary, zoomMode: d.zoomMode, scale: d.scale, scroll: t === cur ? $('#viewer').scrollTop : t.scroll || 0,
+        saveHandle: typeof FileSystemFileHandle !== 'undefined' && d.saveHandle instanceof FileSystemFileHandle ? d.saveHandle : null,
+        sources: used.map((id) => {
+          const s = d.sources.get(id); need.set('src:' + id, { bytes: s.bytes, name: s.name, password: s.password });
+          let forms = null; try { forms = s.pdf.annotationStorage.size > 0 ? structuredClone(Object.fromEntries([...s.pdf.annotationStorage])) : null; } catch {}
+          const ocr = {}; for (const p of d.pages) if (p.src === id && pageOcr(p)) ocr[p.index] = pageOcr(p);
+          return { id, forms, ocr };
+        }),
+        pages: d.pages.map((p) => ({ src: p.src, index: p.index, rot: p.rot, annots: p.annots })),
+      };
+    }) };
+    const puts = [['state', state]], dels = [];
+    for (const [k, v] of need) if (!stored.has(k)) puts.push([k, v]);
+    for (const k of stored) if (k !== 'state' && !need.has(k)) dels.push(k);
+    await sessionWrite(puts, dels);
+    stored = new Set(['state', ...need.keys()]);
+  } catch (e) {
+    console.warn('session', e);
+    if (!sessionWarned && e?.name === 'QuotaExceededError') { sessionWarned = true; toast('Espace de stockage insuffisant : la session ne pourra pas être restaurée entièrement.'); }
+  }
+}
+async function restoreSession() {
+  if (!sessionOn || isChild) return false;
+  let st; try { st = await sessionGet('state'); stored = new Set(await sessionKeys()); } catch { return false; }
+  if (!st?.tabs?.length) return false;
+  restoring = true;
+  const made = [];
+  try {
+    await busy('Restauration de la session', async () => {
+      for (const k of stored) if (k.startsWith('asset:')) { const v = await sessionGet(k); if (v) S.assets.set(k.slice(6), v); }
+      for (const t of st.tabs) {
+        try {
+          if (S.pages.length) { stash(); cur = { id: uid() }; tabs.push(cur); }
+          S.sources = new Map(); S.reg = new Map(); S.pages = []; S.sample = false; setHistory(null);
+          const bySrc = new Map(), usedOnce = new Set();
+          for (const s of t.sources) {
+            const rec = await sessionGet('src:' + s.id); if (!rec) continue;
+            const r = await addSource(rec.bytes, rec.name, rec.password, s.id); if (!r) continue;
+            bySrc.set(s.id, r.pages);
+            if (s.forms) for (const [k, v] of Object.entries(s.forms)) { try { r.src.pdf.annotationStorage.setValue(k, v); } catch {} }
+            for (const [i, words] of Object.entries(s.ocr || {})) if (r.pages[i]) applyOcr(r.pages[i], words);
+          }
+          S.pages = t.pages.map((pg) => {
+            const base = bySrc.get(pg.src)?.[pg.index]; if (!base) return null;
+            const p = usedOnce.has(base) ? makePage(base.src, base.index, base.proxy) : base; usedOnce.add(base);   // page dupliquée : second exemplaire
+            p.rot = pg.rot || 0; p.annots = pg.annots || [];
+            return p;
+          }).filter(Boolean);
+          if (!S.pages.length) continue;
+          await adopt(S.sources.get(t.primary) || S.sources.get(S.pages[0].src), t.name, false, true);
+          if (t.meta) S.meta = t.meta;
+          S.dirty = !!t.dirty; S.saveHandle = t.saveHandle || null;
+          if (t.zoomMode === 'custom' && t.scale) setScale(t.scale); else if (t.zoomMode) fit(t.zoomMode);
+          made.push({ tab: cur, active: st.tabs.indexOf(t) === st.active, scroll: t.scroll || 0 });
+        } catch (e) { console.warn('session : document non restauré', e); S.pages = []; }
+      }
+      if (!S.pages.length && tabs.length > 1) { const dead = cur; tabs.splice(tabs.indexOf(dead), 1); cur = null; activate(tabs[tabs.length - 1]); }
+    });
+  } finally { restoring = false; }
+  if (!made.length) return false;
+  const pick = made.find((m) => m.active) || made[made.length - 1];
+  if (pick.tab !== cur) activate(pick.tab);
+  for (const m of made) if (m.tab !== cur) m.tab.scroll = m.scroll;
+  renderTabs(); requestAnimationFrame(() => requestAnimationFrame(() => { $('#viewer').scrollTop = pick.scroll; }));
+  toast(made.length > 1 ? `Session restaurée : ${made.length} documents rouverts.` : 'Session restaurée : votre document a été rouvert.', 'ok');
+  return true;
+}
+async function toggleSession() {
+  sessionOn = !sessionOn;
+  try { localStorage.setItem('folio.session', sessionOn ? 'on' : 'off'); } catch {}
+  if (sessionOn) { await saveSession(); toast('Restauration de session activée : vos documents ouverts seront rouverts au prochain lancement. Ils sont gardés uniquement sur cet appareil.', 'ok'); }
+  else { clearTimeout(sessionTimer); stored = null; try { await sessionClear(); } catch {} toast('Restauration de session désactivée : les documents gardés en mémoire ont été effacés de cet appareil.'); }
+}
+
 // Chaque fichier ouvert reçoit son onglet ; le premier remplace l'exemple d'accueil.
 // Un document déjà ouvert n'est jamais remplacé. « Ouvrir dans une nouvelle fenêtre » reste possible à la demande.
 async function requestOpen(files, windows = false) {
@@ -422,7 +518,7 @@ async function metaDialog() {
   const t = mk('m-title', m.title), a = mk('m-author', m.author), s = mk('m-subject', m.subject), k = mk('m-keys', m.keywords);
   const ok = await dialog({ title: 'Propriétés du document', ok: 'Appliquer', body: [field('Titre', t), field('Auteur', a), field('Sujet', s), field('Mots-clés (séparés par des virgules)', k),
     h('p', { text: `${S.pages.length} page${S.pages.length > 1 ? 's' : ''} · ${S.sources.size} fichier${S.sources.size > 1 ? 's' : ''} source` })] });
-  if (ok) { S.meta = { title: t.value, author: a.value, subject: s.value, keywords: k.value }; S.dirty = true; toast('Propriétés mises à jour', 'ok'); }
+  if (ok) { S.meta = { title: t.value, author: a.value, subject: s.value, keywords: k.value }; S.dirty = true; scheduleSession(); toast('Propriétés mises à jour', 'ok'); }
 }
 
 const pdfName = (suffix = '') => (S.name.trim() || 'document').replace(/\.pdf$/i, '') + suffix + '.pdf';
@@ -668,6 +764,7 @@ const CMDS = [
   { id: 'open-new', label: 'Ouvrir dans une nouvelle fenêtre…', key: 'Ctrl+Maj+O', run: () => $('#file-open-new').click() },
   { id: 'new-window', label: 'Nouvelle fenêtre', run: () => { if (!newWindow()) toast('Le navigateur bloque les nouvelles fenêtres : autorisez-les pour ce site (icône dans la barre d\'adresse).', 'error'); } },
   { id: 'close-tab', label: 'Fermer le document', run: () => closeTab() },
+  { id: 'session', get label() { return sessionOn ? 'Rouvrir mes documents au lancement : activé' : 'Rouvrir mes documents au lancement : désactivé'; }, run: toggleSession },
   { id: 'next-tab', label: 'Document suivant', key: 'F6', run: () => stepTab(1) }, { id: 'prev-tab', label: 'Document précédent', key: 'Maj+F6', run: () => stepTab(-1) },
   { id: 'save', label: 'Enregistrer le PDF', key: 'Ctrl+S', run: () => save() },
   { id: 'save-as', label: 'Enregistrer sous…', key: 'Ctrl+Maj+S', run: () => save(undefined, true) },
@@ -775,7 +872,7 @@ function initClipboard() {
 
 // ---------- Barre de menus ----------
 const MENUS = [
-  ['Fichier', ['open', 'open-new', 'new-window', 'scan', 'close-tab', '-', 'save', 'save-as', 'export', 'compress', '-', '#Exporter vers', 'export-docx', 'export-xlsx', 'export-md', 'export-text', 'export-png', '-', 'print', 'meta']],
+  ['Fichier', ['open', 'open-new', 'new-window', 'scan', 'close-tab', '-', 'save', 'save-as', 'export', 'compress', '-', '#Exporter vers', 'export-docx', 'export-xlsx', 'export-md', 'export-text', 'export-png', '-', 'print', 'meta', '-', 'session']],
   ['Édition', ['undo', 'redo', '-', 'cut', 'copy', 'paste', 'dup-annot', 'delete', '-', 'search-focus', 'palette']],
   ['Affichage', ['zoomin', 'zoomout', 'fit-width', 'fit-page', '-', 'night', 'theme', 'fullscreen', '-', 'next-tab', 'prev-tab', '-', 'read', 'lang']],
   ['Pages', ['organize', '-', 'rotate-left', 'rotate-right', '-', 'insert-blank', 'insert-files', 'duplicate-pages', 'delete-pages', '-', 'extract', 'split', '-', 'number', 'watermark']],
@@ -969,6 +1066,11 @@ function init() {
     if (keys[k]) { e.preventDefault(); run(keys[k]); }
   });
   addEventListener('beforeunload', (e) => { if (anyDirty() && !inHost) e.preventDefault(); });
+  for (const ev of ['history', 'structure', 'annots-edited', 'text', 'zoom']) on(ev, scheduleSession);
+  $('#pages').addEventListener('change', scheduleSession);
+  let scrollT = 0; $('#viewer').addEventListener('scroll', () => { clearTimeout(scrollT); scrollT = setTimeout(scheduleSession, 1500); }, { passive: true });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) saveSession(); });
+  addEventListener('pagehide', () => { saveSession(); });
   let wasDirty = false; on('history', () => { if (tabs.length > 1 && S.dirty !== wasDirty) renderTabs(); wasDirty = S.dirty; });
 
   updateTools(); emit('history');
@@ -990,7 +1092,7 @@ function init() {
   if (token && window.opener) {
     new Promise((res) => { receive = res; setTimeout(() => res(null), 3000); try { window.opener.postMessage({ type: 'folio-hello', token }, location.origin); } catch { res(null); } })
       .then((file) => (file ? openDocument([file]).then(() => { if (!S.pages.length) return welcome(); }) : welcome()));
-  } else welcome();
+  } else boot = restoreSession().catch((e) => { console.warn(e); return false; }).then((ok) => (ok && S.pages.length ? null : welcome()));
 }
 init();
 
@@ -1051,7 +1153,7 @@ function initPwa() {
   // fichiers PDF ouverts depuis le système (application installée)
   if ('launchQueue' in window) window.launchQueue.setConsumer(async (params) => {
     const files = await Promise.all((params.files || []).map((f) => f.getFile()));
-    if (files.length) setTimeout(() => requestOpen(files), 1500);
+    if (files.length) Promise.resolve(boot).then(() => setTimeout(() => requestOpen(files), 300));
   });
 }
 function installApp() {

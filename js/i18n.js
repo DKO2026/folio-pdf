@@ -279,12 +279,19 @@ const EXACT = new Map(Object.entries({
   'Documents ouverts': 'Open documents', 'Fermer le document': 'Close document', 'Ouvrir un autre document': 'Open another document',
   'Document suivant': 'Next document', 'Document précédent': 'Previous document', 'Maj+F6': 'Shift+F6', 'Ouvrir en onglets': 'Open as tabs',
   'Fermer ce document ?': 'Close this document?', 'Fermer sans enregistrer': 'Close without saving',
+  // session
+  'Rouvrir mes documents au lancement : activé': 'Reopen my documents at launch: on', 'Rouvrir mes documents au lancement : désactivé': 'Reopen my documents at launch: off',
+  'Restauration de la session': 'Restoring your session', 'Session restaurée : votre document a été rouvert.': 'Session restored: your document has been reopened.',
+  'Restauration de session activée : vos documents ouverts seront rouverts au prochain lancement. Ils sont gardés uniquement sur cet appareil.': 'Session restore is on: your open documents will be reopened next time. They are kept on this device only.',
+  'Restauration de session désactivée : les documents gardés en mémoire ont été effacés de cet appareil.': 'Session restore is off: the stored documents have been erased from this device.',
+  'Espace de stockage insuffisant : la session ne pourra pas être restaurée entièrement.': 'Not enough storage space: the session cannot be fully restored.',
 }));
 
 const P = [];
 const p = (re, fn) => P.push([re, fn]);
 p(/^(\d+) pages?$/, (m) => `${m[1]} page${s(m[1])}`);
 p(/^Fichier enregistré : (.*)$/, (m) => `File saved: ${m[1]}`);
+p(/^Session restaurée : (\d+) documents rouverts\.$/, (m) => `Session restored: ${m[1]} documents reopened.`);
 p(/^« (.*) » contient des modifications non enregistrées\.$/, (m) => `“${m[1]}” has unsaved changes.`);
 p(/^(\d+) pages copiées\.$/, (m) => `${m[1]} pages copied.`);
 p(/^(\d+) pages collées\.$/, (m) => `${m[1]} pages pasted.`);
