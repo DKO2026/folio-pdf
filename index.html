@@ -15,19 +15,30 @@
 </head>
 <body data-tool="select">
 
-<header id="topbar">
+<header id="menubar">
   <div class="brand" title="Folio PDF"><span class="mark"></span><span class="word">Folio</span></div>
+  <nav id="menus" aria-label="Menus"></nav>
+  <div class="docname"><input id="docname" type="text" aria-label="Nom du fichier" title="Nom du fichier : cliquez pour le modifier" spellcheck="false"><span id="sample-chip" class="chip" hidden>exemple</span></div>
+  <div class="group end">
+    <button data-cmd="assistant" data-icon="spark" id="btn-assistant" title="Résumer le document ou poser une question (I)">Assistant</button>
+    <button data-cmd="organize" data-icon="grid" id="btn-organize" title="Réordonner, pivoter, fusionner les pages (G)">Organiser</button>
+  </div>
+</header>
+
+<div id="topbar">
   <div class="group">
-    <button data-cmd="open" data-icon="open">Ouvrir</button>
+    <button data-cmd="open" data-icon="open" title="Ouvrir un fichier (Ctrl+O)">Ouvrir</button>
     <button data-cmd="scan" data-icon="scan" class="icon" title="Numériser un document papier à partir de photos" aria-label="Numériser un document papier à partir de photos"></button>
-    <button data-cmd="save" data-icon="save" class="primary">Enregistrer</button>
-    <button data-cmd="print" data-icon="print" class="icon" aria-label="Imprimer"></button>
+    <button data-cmd="save" data-icon="save" class="primary" title="Enregistrer (Ctrl+S)">Enregistrer</button>
+    <button data-cmd="save-as" data-icon="saveas" class="icon" title="Enregistrer sous… (Ctrl+Maj+S)" aria-label="Enregistrer sous"></button>
+    <button data-cmd="print" data-icon="print" class="icon" title="Imprimer (Ctrl+P)" aria-label="Imprimer"></button>
   </div>
+  <span class="vsep"></span>
   <div class="group">
-    <button data-cmd="undo" data-icon="undo" class="icon" aria-label="Annuler"></button>
-    <button data-cmd="redo" data-icon="redo" class="icon" aria-label="Rétablir"></button>
+    <button data-cmd="undo" data-icon="undo" class="icon" title="Annuler (Ctrl+Z)" aria-label="Annuler"></button>
+    <button data-cmd="redo" data-icon="redo" class="icon" title="Rétablir (Ctrl+Y)" aria-label="Rétablir"></button>
   </div>
-  <div class="docname"><input id="docname" type="text" aria-label="Nom du fichier" spellcheck="false"><span id="sample-chip" class="chip" hidden>exemple</span></div>
+  <span class="vsep"></span>
   <div class="group nav">
     <button data-cmd="prev" data-icon="up" class="icon" aria-label="Page précédente"></button>
     <input id="pageno" type="text" inputmode="numeric" aria-label="Numéro de page"><span id="pagetotal" class="mono">/ 0</span>
@@ -35,6 +46,7 @@
     <button data-cmd="rotate-left" data-icon="rotl" class="icon" title="Pivoter la page de 90° vers la gauche (Ctrl+Maj+←)" aria-label="Pivoter la page de 90° vers la gauche"></button>
     <button data-cmd="rotate-right" data-icon="rotr" class="icon" title="Pivoter la page de 90° vers la droite (Ctrl+Maj+→)" aria-label="Pivoter la page de 90° vers la droite"></button>
   </div>
+  <span class="vsep"></span>
   <div class="group">
     <button data-cmd="zoomout" data-icon="zoomout" class="icon" aria-label="Zoom arrière"></button>
     <select id="zoomsel" aria-label="Zoom">
@@ -52,13 +64,7 @@
     <button data-cmd="search-prev" data-icon="up" class="icon sm" aria-label="Résultat précédent"></button>
     <button data-cmd="search-next" data-icon="down" class="icon sm" aria-label="Résultat suivant"></button>
   </div>
-  <div class="group end">
-    <button data-cmd="assistant" data-icon="spark" id="btn-assistant" title="Résumer le document ou poser une question (I)">Assistant</button>
-    <button data-cmd="organize" data-icon="grid" id="btn-organize">Organiser</button>
-    <button data-cmd="palette" data-icon="command" class="icon" aria-label="Palette de commandes"></button>
-    <button data-cmd="more" data-icon="more" class="icon" id="btn-more" aria-label="Plus d'actions"></button>
-  </div>
-</header>
+</div>
 
 <div id="toolbar">
   <div class="tools" role="toolbar" aria-label="Outils">
@@ -135,6 +141,7 @@
 <input id="file-insert" type="file" accept="application/pdf,.pdf,image/*" multiple hidden>
 <input id="file-image" type="file" accept="image/*" hidden>
 <input id="file-compare" type="file" accept="application/pdf,.pdf" hidden>
+<input id="file-open-new" type="file" accept="application/pdf,.pdf,image/*" multiple hidden>
 
 <script type="module" src="js/main.js"></script>
 </body>

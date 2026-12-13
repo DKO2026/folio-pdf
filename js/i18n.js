@@ -251,12 +251,38 @@ const EXACT = new Map(Object.entries({
   'bibliothèque de signature introuvable': 'signature library not found', 'chaîne de certificats trop longue pour la place réservée': 'certificate chain too long for the reserved space',
   'document trop volumineux pour la plage de signature': 'document too large for the signature range', 'place réservée de signature introuvable': 'signature placeholder not found',
   'moteur OCR introuvable': 'OCR engine not found', 'image illisible': 'unreadable image',
+  // menus, enregistrement sous, presse-papiers, fenêtres
+  'Fichier': 'File', 'Édition': 'Edit', 'Affichage': 'View', 'Pages': 'Pages', 'Outils': 'Tools', 'Aide': 'Help', 'Menus': 'Menus',
+  'Enregistrer sous… (Ctrl+Maj+S)': 'Save as… (Ctrl+Shift+S)', 'Enregistrer sous': 'Save as', 'Enregistrer sous…': 'Save as…',
+  'Nom du fichier : cliquez pour le modifier': 'File name: click to change it',
+  'Ouvrir dans une nouvelle fenêtre…': 'Open in a new window…', 'Ouvrir dans une nouvelle fenêtre': 'Open in a new window', 'Nouvelle fenêtre': 'New window',
+  'Ouvrir chaque document dans sa fenêtre': 'Open each document in its own window', 'Ouvrir ici à la place': 'Open here instead', 'Fermer': 'Close',
+  "Le navigateur n'ouvre qu'une fenêtre par clic. Cliquez sur chaque document pour l'ouvrir dans sa propre fenêtre.": 'The browser opens only one window per click. Click each document to open it in its own window.',
+  "Le navigateur bloque les nouvelles fenêtres : autorisez-les pour ce site (icône dans la barre d'adresse).": 'The browser is blocking new windows: allow them for this site (icon in the address bar).',
+  "Vous choisirez ensuite l'emplacement du fichier.": 'You will then choose where to put the file.',
+  "Le fichier sera placé dans le dossier des téléchargements, ou à l'emplacement que votre navigateur vous demandera.": 'The file will go to your downloads folder, or wherever your browser asks.',
+  'Couper': 'Cut', 'Copier': 'Copy', 'Coller': 'Paste', 'Annotation coupée.': 'Annotation cut.', 'Annotation copiée.': 'Annotation copied.',
+  'Page copiée.': 'Page copied.', 'Page collée.': 'Page pasted.', 'Image collée.': 'Image pasted.', 'Texte copié.': 'Text copied.',
+  "Rien à coller : copiez d'abord des pages.": 'Nothing to paste: copy some pages first.',
+  "Rien à coller : copiez d'abord une annotation ou une image.": 'Nothing to paste: copy an annotation or an image first.',
+  "Sélectionnez d'abord une annotation, des pages ou du texte.": 'Select an annotation, pages or text first.',
+  'Copie impossible ici : utilisez Ctrl+C.': 'Cannot copy here: use Ctrl+C.',
+  'Exporter vers': 'Export to', 'Signer et marquer': 'Sign and mark', 'Corriger': 'Correct',
+  'Exporter, protéger par mot de passe…': 'Export, password-protect…', 'Numériser à partir de photos…': 'Scan from photos…', 'Reconnaissance de texte (OCR)…': 'Text recognition (OCR)…',
+  'Signature manuscrite…': 'Handwritten signature…', 'Signature numérique (certificat)…': 'Digital signature (certificate)…',
+  'Modifier le texte existant': 'Edit existing text', 'Correcteur blanc': 'Whiteout', 'Caviarder': 'Redact',
+  "Supprimer l'annotation": 'Delete annotation', "Dupliquer l'annotation": 'Duplicate annotation',
+  'Assistant : résumé, questions, données': 'Assistant: summary, questions, data',
+  'Word (.docx)': 'Word (.docx)', 'Excel (.xlsx)': 'Excel (.xlsx)', 'Markdown (.md)': 'Markdown (.md)', 'Texte brut (.txt)': 'Plain text (.txt)', 'Page courante en image (.png)': 'Current page as image (.png)',
+  'Ctrl+Maj+S': 'Ctrl+Shift+S', 'Ctrl+Maj+O': 'Ctrl+Shift+O',
 }));
 
 const P = [];
 const p = (re, fn) => P.push([re, fn]);
 p(/^(\d+) pages?$/, (m) => `${m[1]} page${s(m[1])}`);
 p(/^Fichier enregistré : (.*)$/, (m) => `File saved: ${m[1]}`);
+p(/^(\d+) pages copiées\.$/, (m) => `${m[1]} pages copied.`);
+p(/^(\d+) pages collées\.$/, (m) => `${m[1]} pages pasted.`);
 p(/^Enregistrement impossible ici \((.*)\)\.$/, (m) => `Cannot save here (${m[1]}).`);
 p(/^(.+) : échec \((.*)\)$/, (m) => `${tr(m[1])}: failed (${tr(m[2])})`);
 p(/^« (.*) » est illisible ou endommagé\.$/, (m) => `"${m[1]}" is unreadable or damaged.`);

@@ -1,8 +1,8 @@
 // Folio — interface : commandes, barres d'outils, dialogues, ouverture des fichiers
 import { S, $, $$, h, on, emit, toast, busy, PDFLib, addSource, setPasswordPrompt, resetHistory, undo, redo, canUndo, canRedo,
-  pushUndo, uid, findAnnot, saveFile, baseName, pageText, fileToDataURL, normalizeImage, addAsset, inHost } from './core.js';
+  pushUndo, uid, findAnnot, saveFile as saveFileBase, baseName, pageText, fileToDataURL, normalizeImage, addAsset, inHost } from './core.js';
 import { initViewer, rebuild, scrollToPage, currentPage, setScale, fit, zoomBy, runSearch, stepSearch, search } from './viewer.js';
-import { initAnnots, setTool, deleteSelected, duplicateSelected, nudge, applyStyle, highlightSelection, redrawAll, select } from './annots.js';
+import { initAnnots, setTool, deleteSelected, duplicateSelected, nudge, applyStyle, highlightSelection, redrawAll, select, copySelected, pasteAnnot, pasteImageAsset, hasClip } from './annots.js';
 import { initSidebar, renderThumbs, targets, rotatePages, deletePages, duplicatePages, insertBlank, insertFiles, extractPages, loadFile } from './sidebar.js';
 import { buildPdf, exportText, exportPng, printPdf, parseRanges } from './exporter.js';
 import { textWidth, LH, d2b, dispSize } from './geom.js';
@@ -32,7 +32,11 @@ const ICONS = {
   note: 'M5 4h14v11l-5 5H5zM14 20v-5h5', eraser: 'M4 16l9-9 6 6-6 6H8zM10 10l6 6M3 20h18', redact: 'M3 8h18v8H3zM3 12h18',
   sign: 'M3 16c3-6 5-9 7-9s0 8 2 8 3-4 5-4 2 2 4 2M3 20h18', stamp: 'M9 4h6v5l2 4H7l2-4zM5 13h14v4H5zM5 20h14',
   image: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4', grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
-  more: 'M5 12h.01M12 12h.01M19 12h.01', command: 'M4 7h16M4 12h10M4 17h13',
+  more: 'M5 12h.01M12 12h.01M19 12h.01',
+  window: 'M4 5h16v14H4zM4 9h16M7 7h.01', paste: 'M9 4h6v3H9zM9 5H6v15h12V5h-3M9 12h6M9 16h4',
+  cut: 'M6 6a2.5 2.5 0 1 0 0 5a2.5 2.5 0 0 0 0-5M6 13a2.5 2.5 0 1 0 0 5a2.5 2.5 0 0 0 0-5M8 10l12 8M8 14l12-8',
+  saveas: 'M10 4v9m0 0l-3.5-3.5M10 13l3.5-3.5M4 19h8M15 20l5-5 2 2-5 5h-2z', export: 'M12 15V4m0 0L8 8m4-4l4 4M5 14v5h14v-5',
+  help: 'M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 1-1 1.7M12 17h.01', eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12M12 9a3 3 0 1 0 0 6a3 3 0 0 0 0-6', command: 'M4 7h16M4 12h10M4 17h13',
   rotl: 'M4 4v6h6M4.6 10A8 8 0 1 1 6 17', rotr: 'M20 4v6h-6M19.4 10A8 8 0 1 0 18 17',
   trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6', copy: 'M8 8h12v12H8zM16 8V4H4v12h4',
   plus: 'M12 5v14M5 12h14', scan: 'M4 8V5h3M20 8V5h-3M4 16v3h3M20 16v3h-3M3 12h18', wand: 'M5 19L16 8M14 6l4 4M17 3v3M19 5h-3M8 4v2M9 5H7M19 13v2M20 14h-2', spark: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z', edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4M13 20h7', ocr: 'M4 8V5h3M20 8V5h-3M4 16v3h3M20 16v3h-3M8 12h8M8 9h5M8 15h6', extract: 'M12 14V3m0 0L8 7m4-4l4 4M5 13v7h14v-7', blank: 'M7 3h7l5 5v13H7zM14 3v5h5',
@@ -93,7 +97,8 @@ async function openDocument(files) {
   });
 }
 async function adopt(src, name, sample) {
-  S.primary = src.id; S.name = name; S.sample = sample; S.sel = null; S.selPages.clear(); S.meta = null;
+  S.primary = src.id; S.name = name; S.sample = sample; S.sel = null; S.selPages.clear(); S.meta = null; S.saveHandle = null;
+  document.title = sample ? 'Folio PDF' : name + ' · Folio';
   try {
     const { info } = await src.pdf.getMetadata();
     S.meta = { title: info?.Title ?? '', author: info?.Author ?? '', subject: info?.Subject ?? '', keywords: info?.Keywords ?? '', _orig: true };
@@ -109,12 +114,42 @@ async function adopt(src, name, sample) {
     if (n === 0 && S.pages[0] === first[0]) toast('Ce document semble scanné : cliquez sur « OCR » pour rendre son texte sélectionnable et cherchable.');
   })();
 }
-async function requestOpen(files) {
-  files = [...files]; if (!files.length) return;
+async function openHere(files) {
   if (S.sample || !S.pages.length || !S.dirty) return openDocument(files);
   const r = await confirmBox('Ouvrir un autre document ?', 'Le document en cours contient des modifications non enregistrées.', 'Ouvrir à la place', { label: 'Ajouter à la fin', value: 'append' });
   if (r === 'append') return insertFiles(files, S.pages.length);
   if (r) return openDocument(files);
+}
+// Chaque document a sa fenêtre : le premier remplace l'exemple d'accueil, les autres s'ouvrent à côté.
+// Un document déjà ouvert n'est jamais remplacé sans que l'utilisateur le demande.
+async function requestOpen(files, allNew = false) {
+  files = [...files]; if (!files.length) return;
+  if (inHost) return openHere(files);
+  const here = !allNew && (S.sample || !S.pages.length) ? files[0] : null;
+  const blocked = files.filter((f) => f !== here && !newWindow(f));
+  if (here) await openDocument([here]);
+  if (blocked.length) await blockedDialog(blocked);
+}
+const sent = new Map();   // jeton de fenêtre → fichier à lui transmettre (ou null)
+function newWindow(file = null) {
+  const token = uid(); sent.set(token, file);
+  let w = null;
+  try { w = window.open(location.pathname + location.search + '#w-' + token, '_blank', `popup=yes,width=${Math.min(1320, screen.availWidth)},height=${Math.min(880, screen.availHeight)},left=${40 + (sent.size % 6) * 32},top=${30 + (sent.size % 6) * 32}`); } catch {}
+  if (!w) sent.delete(token);
+  return !!w;
+}
+async function blockedDialog(files) {
+  const list = h('div', { class: 'winlist' }, files.map((f) => h('button', { type: 'button', onclick: (e) => {
+    const b = e.currentTarget;
+    if (newWindow(f)) { b.disabled = true; b.classList.add('done'); }
+    else toast('Le navigateur bloque les nouvelles fenêtres : autorisez-les pour ce site (icône dans la barre d\'adresse).', 'error');
+  } }, icon('window'), h('span', { text: f.name }))));
+  const r = await dialog({
+    id: 'win-dialog', title: files.length > 1 ? 'Ouvrir chaque document dans sa fenêtre' : 'Ouvrir dans une nouvelle fenêtre',
+    body: [h('p', { text: 'Le navigateur n\'ouvre qu\'une fenêtre par clic. Cliquez sur chaque document pour l\'ouvrir dans sa propre fenêtre.' }), list],
+    ok: 'Fermer', cancel: null, extra: files.length === 1 ? { label: 'Ouvrir ici à la place', value: 'here' } : null,
+  });
+  if (r === 'here') await openHere(files);
 }
 
 async function makeSample() {
@@ -333,7 +368,39 @@ async function metaDialog() {
 
 const pdfName = (suffix = '') => (S.name.trim() || 'document').replace(/\.pdf$/i, '') + suffix + '.pdf';
 const fmtSize = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') + ' Mo' : Math.max(1, Math.round(n / 1024)) + ' ko');
-async function save(opts) {
+const canPick = !inHost && typeof window.showSaveFilePicker === 'function';
+function setName(n) { S.name = n; $('#docname').value = n; document.title = n + ' · Folio'; }
+// Où écrire : { handle } (fichier choisi sur le disque), { name } (téléchargement) ou null (abandon).
+// Le sélecteur est appelé avant la préparation du PDF, tant que le clic de l'utilisateur est encore « frais ».
+async function saveTarget(opts, as) {
+  const suggested = pdfName(opts?.suffix);
+  if (canPick) {
+    if (!opts && !as && S.saveHandle) return { handle: S.saveHandle };
+    try { return { handle: await window.showSaveFilePicker({ suggestedName: suggested, types: [{ description: 'Document PDF', accept: { 'application/pdf': ['.pdf'] } }] }) }; }
+    catch (e) { if (e?.name === 'AbortError') return null; }   // sélecteur refusé par le navigateur : téléchargement classique
+  }
+  if (!as) return { name: suggested };
+  const inp = h('input', { type: 'text', id: 'saveas-name', value: suggested, spellcheck: 'false' });
+  setTimeout(() => { inp.focus(); inp.setSelectionRange(0, suggested.length - 4); }, 30);
+  const name = await dialog({
+    id: 'saveas-dialog', title: 'Enregistrer sous', ok: 'Enregistrer',
+    body: [field('Nom du fichier', inp), h('p', { class: 'hint', text: inHost ? 'Vous choisirez ensuite l\'emplacement du fichier.' : 'Le fichier sera placé dans le dossier des téléchargements, ou à l\'emplacement que votre navigateur vous demandera.' })],
+    onOk: () => { const v = inp.value.trim().replace(/[\\/:*?"<>|]+/g, ' ').trim(); return v ? v.replace(/\.pdf$/i, '') + '.pdf' : false; },
+  });
+  return name ? { name } : null;
+}
+async function save(opts, as = false) {
+  const target = await saveTarget(opts, as); if (!target) return;
+  const saveFile = async (blob, suggested) => {   // écrit dans le fichier choisi, sinon télécharge
+    let fname = target.name || suggested;
+    if (target.handle) {
+      try { const w = await target.handle.createWritable(); await w.write(blob); await w.close(); toast('Fichier enregistré : ' + target.handle.name, 'ok'); done(target.handle.name); return true; }
+      catch (e) { console.warn(e); if (S.saveHandle === target.handle) S.saveHandle = null; fname = target.handle.name || suggested; target.handle = null; }
+    }
+    const ok = await saveFileBase(blob, fname); if (ok) done(fname);
+    return ok;
+  };
+  const done = (fname) => { if (opts) return; S.saveHandle = target.handle || null; setName(fname); if (S.sample) { S.sample = false; $('#sample-chip').hidden = true; } };
   await busy('Préparation du PDF', async () => {
     const hasRedact = S.pages.some((p) => p.annots.some((a) => a.type === 'redact'));
     let bytes = await buildPdf(S.pages, opts), note = null;
@@ -387,7 +454,7 @@ async function certDialog() {
       } });
     if (!(made instanceof Uint8Array)) return;
     p12 = made; pw.value = p1.value; status.textContent = 'Certificat créé pour ' + n.value.trim() + ' (valable 3 ans).';
-    await saveFile(new Blob([made], { type: 'application/x-pkcs12' }), 'certificat-' + n.value.trim().replace(/[^\p{L}\p{N}]+/gu, '-') + '.p12');
+    await saveFileBase(new Blob([made], { type: 'application/x-pkcs12' }), 'certificat-' + n.value.trim().replace(/[^\p{L}\p{N}]+/gu, '-') + '.p12');
     toast('Conservez ce fichier .p12 et son mot de passe : ils vous serviront pour les prochaines signatures.');
   } });
   const res = await dialog({ title: 'Signer avec un certificat', ok: 'Signer et enregistrer',
@@ -466,7 +533,7 @@ async function splitDialog() {
   await busy('Division du document', async () => {
     for (const part of res) {
       const label = part.length === 1 ? `page-${part[0] + 1}` : `pages-${part[0] + 1}-${part[part.length - 1] + 1}`;
-      const okSave = await saveFile(new Blob([await buildPdf(part.map((i) => S.pages[i]))], { type: 'application/pdf' }), `${baseName()}-${label}.pdf`);
+      const okSave = await saveFileBase(new Blob([await buildPdf(part.map((i) => S.pages[i]))], { type: 'application/pdf' }), `${baseName()}-${label}.pdf`);
       if (!okSave) break;
       await new Promise((r) => setTimeout(r, 350));
     }
@@ -539,7 +606,12 @@ function shortcutsDialog() {
 const tool = (t) => () => setTool(S.tool === t && t !== 'select' ? 'select' : t);
 const CMDS = [
   { id: 'open', label: 'Ouvrir un fichier…', key: 'Ctrl+O', run: () => $('#file-open').click() },
+  { id: 'open-new', label: 'Ouvrir dans une nouvelle fenêtre…', key: 'Ctrl+Maj+O', run: () => $('#file-open-new').click() },
+  { id: 'new-window', label: 'Nouvelle fenêtre', run: () => { if (!newWindow()) toast('Le navigateur bloque les nouvelles fenêtres : autorisez-les pour ce site (icône dans la barre d\'adresse).', 'error'); } },
   { id: 'save', label: 'Enregistrer le PDF', key: 'Ctrl+S', run: () => save() },
+  { id: 'save-as', label: 'Enregistrer sous…', key: 'Ctrl+Maj+S', run: () => save(undefined, true) },
+  { id: 'cut', label: 'Couper', key: 'Ctrl+X', run: () => copyCmd(true) }, { id: 'copy', label: 'Copier', key: 'Ctrl+C', run: () => copyCmd(false) },
+  { id: 'paste', label: 'Coller', key: 'Ctrl+V', run: () => pasteCmd() },
   { id: 'export', label: 'Exporter… (PDF protégé, Word, Excel, Markdown)', run: () => exportDialog() },
   { id: 'export-pw', label: 'Enregistrer avec un mot de passe…', run: () => exportDialog() },
   { id: 'compress', label: 'Compresser le PDF…', run: () => exportDialog('cmp') },
@@ -591,19 +663,107 @@ const CMDS = [
   { id: 'reload', label: 'Recharger l\'application', run: applyUpdate },
   { id: 'shortcuts', label: 'Raccourcis clavier', key: '?', run: shortcutsDialog },
   { id: 'install', label: 'Installer sur le bureau…', run: () => installApp() },
-  { id: 'more', label: 'Plus d\'actions', run: moreMenu, hidden: true },
 ];
 const cmd = (id) => CMDS.find((c) => c.id === id);
 const run = (id) => { const c = cmd(id); if (c) Promise.resolve(c.run()).catch((e) => { console.error(e); toast('Action impossible : ' + (e?.message || e), 'error'); }); };
 
-function moreMenu() {
-  const m = $('#menu');
-  if (!m.hidden) { m.hidden = true; return; }
-  const ids = ['certsign', '-', 'export', 'compress', 'export-docx', 'export-xlsx', 'export-md', '-', 'scan', 'clean', 'ocr', 'compare', 'split', 'insert-files', '-', 'watermark', 'number', 'meta', '-', 'export-text', 'export-png', '-', 'read', 'night', 'theme', 'fullscreen', 'lang', '-', 'install', 'update', 'reload', 'shortcuts'];
-  m.replaceChildren(...ids.map((id) => id === '-' ? h('hr') : h('button', { onclick: () => { m.hidden = true; run(id); } }, cmd(id).label, cmd(id).key ? h('kbd', { text: cmd(id).key }) : null)));
+// ---------- Presse-papiers ----------
+const organizing = () => document.body.classList.contains('organize');
+let clipPages = [];
+function copyPages() { clipPages = [...S.selPages]; toast(clipPages.length > 1 ? `${clipPages.length} pages copiées.` : 'Page copiée.'); }
+function pastePages() {
+  const ids = clipPages.filter((id) => S.pages.some((p) => p.id === id));
+  if (!ids.length) { toast('Rien à coller : copiez d\'abord des pages.'); return; }
+  S.selPages = new Set(ids); duplicatePages();
+  toast(ids.length > 1 ? `${ids.length} pages collées.` : 'Page collée.', 'ok');
+}
+async function pasteImage(blob) {
+  try { const n = await normalizeImage(await fileToDataURL(blob)); if (pasteImageAsset(addAsset(n.dataURL), n.w, n.h)) toast('Image collée.', 'ok'); }
+  catch { toast('Image illisible.', 'error'); }
+}
+function copyCmd(cut) {
+  if (S.sel) { navigator.clipboard?.writeText(findAnnot(S.sel)?.a.text || ' ').catch(() => {}); copySelected(cut); return; }
+  if (organizing() && S.selPages.size) { copyPages(); return; }
+  const t = String(getSelection());
+  if (t) { navigator.clipboard?.writeText(t).then(() => toast('Texte copié.'), () => toast('Copie impossible ici : utilisez Ctrl+C.', 'error')); return; }
+  toast('Sélectionnez d\'abord une annotation, des pages ou du texte.');
+}
+async function pasteCmd() {
+  if (organizing()) return pastePages();
+  if (hasClip()) { pasteAnnot(); return; }
+  try {
+    for (const it of await navigator.clipboard.read()) { const t = it.types.find((x) => x.startsWith('image/')); if (t) return pasteImage(await it.getType(t)); }
+  } catch {}
+  toast('Rien à coller : copiez d\'abord une annotation ou une image.');
+}
+function initClipboard() {
+  const typing = (e) => (e.target.closest ? e.target : e.target.parentElement)?.closest('input, textarea, select, [contenteditable], dialog');
+  for (const type of ['copy', 'cut']) document.addEventListener(type, (e) => {
+    if (typing(e)) return;
+    if (S.sel) { e.clipboardData.setData('text/plain', findAnnot(S.sel)?.a.text || ' '); e.preventDefault(); copySelected(type === 'cut'); }
+    else if (organizing() && S.selPages.size && !String(getSelection())) { e.preventDefault(); copyPages(); }
+  });
+  document.addEventListener('paste', (e) => {
+    if (typing(e)) return;
+    const img = [...(e.clipboardData?.files || [])].find((f) => f.type.startsWith('image/'));
+    if (organizing()) { if (clipPages.length) { e.preventDefault(); pastePages(); } return; }
+    if (img) { e.preventDefault(); pasteImage(img); return; }   // une image dans le presse-papiers du système est toujours plus récente que la dernière copie faite dans Folio
+    if (pasteAnnot()) e.preventDefault();
+  });
+}
+
+// ---------- Barre de menus ----------
+const MENUS = [
+  ['Fichier', ['open', 'open-new', 'new-window', 'scan', '-', 'save', 'save-as', 'export', 'compress', '-', '#Exporter vers', 'export-docx', 'export-xlsx', 'export-md', 'export-text', 'export-png', '-', 'print', 'meta']],
+  ['Édition', ['undo', 'redo', '-', 'cut', 'copy', 'paste', 'dup-annot', 'delete', '-', 'search-focus', 'palette']],
+  ['Affichage', ['zoomin', 'zoomout', 'fit-width', 'fit-page', '-', 'night', 'theme', 'fullscreen', '-', 'read', 'lang']],
+  ['Pages', ['organize', '-', 'rotate-left', 'rotate-right', '-', 'insert-blank', 'insert-files', 'duplicate-pages', 'delete-pages', '-', 'extract', 'split', '-', 'number', 'watermark']],
+  ['Outils', ['assistant', '-', 'ocr', 'clean', 'compare', '-', '#Signer et marquer', 'sign', 'certsign', 'stamp', 'image', '-', '#Corriger', 't-edit', 't-whiteout', 't-redact']],
+  ['Aide', ['shortcuts', '-', 'install', 'update', 'reload']],
+];
+// libellés courts et icônes propres aux menus
+const MLABEL = { export: 'Exporter, protéger par mot de passe…', scan: 'Numériser à partir de photos…', ocr: 'Reconnaissance de texte (OCR)…', sign: 'Signature manuscrite…', certsign: 'Signature numérique (certificat)…',
+  't-edit': 'Modifier le texte existant', 't-whiteout': 'Correcteur blanc', 't-redact': 'Caviarder', delete: 'Supprimer l\'annotation', 'dup-annot': 'Dupliquer l\'annotation',
+  assistant: 'Assistant : résumé, questions, données', 'export-docx': 'Word (.docx)', 'export-xlsx': 'Excel (.xlsx)', 'export-md': 'Markdown (.md)', 'export-text': 'Texte brut (.txt)', 'export-png': 'Page courante en image (.png)' };
+const MICON = { open: 'open', 'open-new': 'window', 'new-window': 'window', scan: 'scan', save: 'save', 'save-as': 'saveas', export: 'export', print: 'print', undo: 'undo', redo: 'redo', cut: 'cut', copy: 'copy', paste: 'paste',
+  'dup-annot': 'copy', delete: 'trash', 'search-focus': 'search', palette: 'command', zoomin: 'zoomin', zoomout: 'zoomout', night: 'eye', organize: 'grid', 'rotate-left': 'rotl', 'rotate-right': 'rotr', 'insert-blank': 'plus',
+  'duplicate-pages': 'copy', 'delete-pages': 'trash', assistant: 'spark', ocr: 'scan', clean: 'wand', sign: 'sign', certsign: 'sign', stamp: 'stamp', image: 'image', 't-edit': 'text', 't-whiteout': 'eraser', 't-redact': 'redact', shortcuts: 'help' };
+let menuBtn = null;
+function closeMenu() { $('#menu').hidden = true; menuBtn?.classList.remove('open'); menuBtn?.setAttribute('aria-expanded', 'false'); menuBtn = null; }
+function showMenu(btn, focusFirst = false) {
+  const m = $('#menu'), ids = MENUS[+btn.dataset.menu][1];
+  const off = { undo: !canUndo(), redo: !canRedo(), cut: !S.sel, 'dup-annot': !S.sel, delete: !S.sel, print: inHost, 'new-window': inHost, 'open-new': inHost,
+    'duplicate-pages': !S.pages.length, 'delete-pages': !S.pages.length };
+  m.replaceChildren(...ids.map((id) => {
+    if (id === '-') return h('hr');
+    if (id[0] === '#') return h('div', { class: 'mhead', text: id.slice(1) });
+    const c = cmd(id);
+    return h('button', { type: 'button', role: 'menuitem', disabled: !!off[id], dataset: { item: id }, onclick: () => { closeMenu(); run(id); } },
+      h('span', { class: 'mi' }, MICON[id] ? icon(MICON[id]) : null), h('span', { text: MLABEL[id] || c.label }), c.key ? h('kbd', { text: c.key }) : null);
+  }));
+  menuBtn?.classList.remove('open'); menuBtn?.setAttribute('aria-expanded', 'false');
+  menuBtn = btn; btn.classList.add('open'); btn.setAttribute('aria-expanded', 'true');
   m.hidden = false;
-  const r = $('#btn-more').getBoundingClientRect();
-  m.style.top = r.bottom + 6 + 'px'; m.style.right = Math.max(8, innerWidth - r.right) + 'px';
+  const r = btn.getBoundingClientRect();
+  m.style.top = r.bottom + 5 + 'px'; m.style.right = 'auto'; m.style.left = Math.max(6, Math.min(r.left, innerWidth - m.offsetWidth - 6)) + 'px';
+  if (focusFirst) m.querySelector('button:not(:disabled)')?.focus();
+}
+function initMenus() {
+  const bar = $('#menus');
+  bar.append(...MENUS.map(([label], i) => h('button', { type: 'button', dataset: { menu: i }, 'aria-haspopup': 'menu', 'aria-expanded': 'false', text: label })));
+  bar.addEventListener('pointerover', (e) => { const b = e.target.closest('[data-menu]'); if (b && menuBtn && menuBtn !== b) showMenu(b); });
+  bar.addEventListener('keydown', (e) => { const b = e.target.closest('[data-menu]'); if (b && e.key === 'ArrowDown') { e.preventDefault(); e.stopPropagation(); showMenu(b, true); } });
+  // clavier dans un menu ouvert : flèches, Échap
+  addEventListener('keydown', (e) => {
+    if (!menuBtn) return;
+    const items = $$('#menu button:not(:disabled)'), i = items.indexOf(document.activeElement), btns = $$('#menus [data-menu]');
+    const stop = () => { e.preventDefault(); e.stopPropagation(); };
+    if (e.key === 'Escape') { stop(); const b = menuBtn; closeMenu(); b.focus(); }
+    else if (e.key === 'ArrowDown') { stop(); items[(i + 1) % items.length]?.focus(); }
+    else if (e.key === 'ArrowUp') { stop(); items[(i <= 0 ? items.length : i) - 1]?.focus(); }
+    else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { stop(); showMenu(btns[(btns.indexOf(menuBtn) + (e.key === 'ArrowRight' ? 1 : -1) + btns.length) % btns.length], true); }
+  }, true);
+  addEventListener('blur', closeMenu); addEventListener('resize', closeMenu);
 }
 
 function palette() {
@@ -667,12 +827,13 @@ function init() {
   for (const b of $$('[data-icon-only]')) b.append(icon(b.dataset.iconOnly));
   for (const b of $$('button[aria-label]:not([title])')) b.title = b.getAttribute('aria-label');
   if (inHost) $('[data-cmd=print]').hidden = true;
-  initViewer(); initAnnots(); initSidebar();
+  initViewer(); initAnnots(); initSidebar(); initMenus(); initClipboard();
 
   document.addEventListener('click', (e) => {
-    const c = e.target.closest('[data-cmd]'); if (c) { run(c.dataset.cmd); return; }
+    const mb = e.target.closest('#menus [data-menu]'); if (mb) { if (menuBtn === mb) closeMenu(); else showMenu(mb); return; }
+    const c = e.target.closest('[data-cmd]'); if (c) { closeMenu(); run(c.dataset.cmd); return; }
     const t = e.target.closest('.tools [data-tool]'); if (t) { tool(t.dataset.tool)(); return; }
-    if (!e.target.closest('#menu')) $('#menu').hidden = true;
+    if (!e.target.closest('#menu')) closeMenu();
   });
   for (const t of $$('.tabs [data-tab]')) t.addEventListener('click', () => {
     for (const x of $$('.tabs [data-tab]')) x.classList.toggle('on', x === t);
@@ -681,6 +842,7 @@ function init() {
 
   // fichiers
   $('#file-open').addEventListener('change', (e) => { requestOpen(e.target.files); e.target.value = ''; });
+  $('#file-open-new').addEventListener('change', (e) => { requestOpen(e.target.files, true); e.target.value = ''; });
   $('#file-compare').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) compareWith(f); });
   $('#file-insert').addEventListener('change', (e) => { insertFiles([...e.target.files]); e.target.value = ''; });
   $('#file-image').addEventListener('change', async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) placeImage(await fileToDataURL(f), 240).catch(() => toast('Image illisible.', 'error')); });
@@ -692,7 +854,8 @@ function init() {
   $('#thumbs').addEventListener('drop', () => { depth = 0; dz.hidden = true; }, true);
 
   // navigation, zoom, recherche
-  $('#docname').addEventListener('change', (e) => { S.name = e.target.value.trim() || 'document.pdf'; });
+  $('#docname').addEventListener('change', (e) => { S.name = e.target.value.trim() || 'document.pdf'; S.saveHandle = null; document.title = S.name + ' · Folio'; });   // nouveau nom : le prochain enregistrement redemandera l'emplacement
+  $('#docname').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); });
   $('#pageno').addEventListener('change', (e) => { const n = parseInt(e.target.value, 10); if (n >= 1) scrollToPage(n - 1); else e.target.value = currentPage() + 1; });
   $('#pageno').addEventListener('focus', (e) => e.target.select());
   $('#zoomsel').addEventListener('change', (e) => { const v = e.target.value; if (v.startsWith('fit')) fit(v); else setScale(+v); });
@@ -725,7 +888,7 @@ function init() {
     const typing = e.target.closest?.('input, textarea, select, [contenteditable]');
     const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
     if (mod) {
-      const map = { o: 'open', s: 'save', p: 'print', k: 'palette', f: 'search-focus' };
+      const map = e.shiftKey ? { o: 'open-new', s: 'save-as' } : { o: 'open', s: 'save', p: 'print', k: 'palette', f: 'search-focus' };
       if (map[k]) { e.preventDefault(); run(map[k]); return; }
       if (typing) return;
       if (e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); run(e.key === 'ArrowLeft' ? 'rotate-left' : 'rotate-right'); return; }
@@ -738,7 +901,7 @@ function init() {
     }
     if (typing || e.altKey) return;
     if (e.key === 'Delete' || e.key === 'Backspace') { if (deleteSelected()) e.preventDefault(); else if (document.body.classList.contains('organize') && S.selPages.size) deletePages(); return; }
-    if (e.key === 'Escape') { $('#menu').hidden = true; if (S.sel) select(null); else if (S.tool !== 'select') setTool('select'); else if (document.body.classList.contains('organize')) run('organize'); return; }
+    if (e.key === 'Escape') { closeMenu(); if (S.sel) select(null); else if (S.tool !== 'select') setTool('select'); else if (document.body.classList.contains('organize')) run('organize'); return; }
     if (e.key.startsWith('Arrow') && S.sel) { const d = e.shiftKey ? 10 : 1, v = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, -d], ArrowDown: [0, d] }[e.key]; if (nudge(...v)) e.preventDefault(); return; }
     const keys = { i: 'assistant', v: 't-select', e: 't-edit', h: 't-highlight', t: 't-text', n: 't-note', d: 't-ink', r: 't-rect', o: 't-ellipse', l: 't-line', a: 't-arrow', g: 'organize', '+': 'zoomin', '=': 'zoomin', '-': 'zoomout', '?': 'shortcuts' };
     if (keys[k]) { e.preventDefault(); run(keys[k]); }
@@ -746,11 +909,25 @@ function init() {
   addEventListener('beforeunload', (e) => { if (S.dirty && !S.sample && !inHost) e.preventDefault(); });
 
   updateTools(); emit('history');
-  busy('Préparation', async () => {
+  const welcome = () => busy('Préparation', async () => {
     const r = await addSource(await makeSample(), tr('Bienvenue dans Folio.pdf'));
     S.pages = r.pages;
     await adopt(r.src, tr('Bienvenue dans Folio.pdf'), true);
   });
+  // Fenêtres indépendantes : la fenêtre qui en ouvre une autre lui transmet le fichier à afficher.
+  let receive = null;
+  addEventListener('message', (e) => {
+    if (e.origin !== location.origin || !e.data) return;
+    const d = e.data;
+    if (d.type === 'folio-hello' && sent.has(d.token)) { e.source.postMessage({ type: 'folio-file', file: sent.get(d.token) }, location.origin); sent.delete(d.token); }
+    else if (d.type === 'folio-file' && e.source === window.opener && receive) { receive(d.file instanceof File ? d.file : null); receive = null; }
+  });
+  const token = /^#w-(\w+)$/.exec(location.hash)?.[1];
+  if (token) history.replaceState(null, '', location.pathname + location.search);
+  if (token && window.opener) {
+    new Promise((res) => { receive = res; setTimeout(() => res(null), 3000); try { window.opener.postMessage({ type: 'folio-hello', token }, location.origin); } catch { res(null); } })
+      .then((file) => (file ? openDocument([file]).then(() => { if (!S.pages.length) return welcome(); }) : welcome()));
+  } else welcome();
 }
 init();
 
@@ -803,7 +980,7 @@ function initPwa() {
   if (inHost || !('serviceWorker' in navigator) || !(location.protocol === 'https:' || location.hostname === 'localhost')) return;
   navigator.serviceWorker.register('sw.js').catch(() => {});
   const btn = h('button', { class: 'ghost', id: 'btn-install-pwa', text: 'Installer', hidden: true, onclick: () => installApp() });
-  $('#topbar .group.end').prepend(btn);
+  $('#menubar .group.end').prepend(btn);
   addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); pwaPrompt = e; btn.hidden = false; });
   addEventListener('appinstalled', () => { pwaPrompt = null; btn.hidden = true; toast('Folio est installé sur cet appareil.', 'ok'); });
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -849,7 +1026,7 @@ async function initDesktop() {
     return;
   }
   const btn = h('button', { class: 'ghost', id: 'btn-install', hidden: true });
-  $('#topbar .group.end').prepend(btn);
+  $('#menubar .group.end').prepend(btn);
   const offer = (state) => {
     if (state === 'opened' || state === 'cancelled') return;
     deskState = state || 'unavailable';

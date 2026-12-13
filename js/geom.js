@@ -94,6 +94,18 @@ export function editHit(a, px, py) {
   return u >= -a.size * 0.2 && u <= a.len + a.size * 0.2 && v >= -a.size * 0.95 && v <= a.size * 0.35;
 }
 
+/** Rectangle englobant d'une annotation, dans le repère de base de la page. */
+export function bbox(a) {
+  const of = (pts) => { const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]), x = Math.min(...xs), y = Math.min(...ys); return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y }; };
+  if (a.rects) return of(a.rects.flatMap((r) => [[r.x, r.y], [r.x + r.w, r.y + r.h]]));
+  if (a.points) return of(a.points);
+  if ('x1' in a) return of([[a.x1, a.y1], [a.x2, a.y2]]);
+  if (a.type === 'text') return { x: a.x, y: a.y, w: textWidth(a.text, a.size), h: a.text.split('\n').length * a.size * LH };
+  if (a.type === 'note') return { x: a.x, y: a.y, w: NOTE, h: NOTE };
+  if (a.type === 'edit') return { x: a.x, y: a.y - a.size * 0.9, w: a.len, h: a.size * 1.2 };
+  return { x: a.x, y: a.y, w: a.w || 0, h: a.h || 0 };
+}
+
 let mctx;
 export function textWidth(text, size) {
   mctx ??= document.createElement('canvas').getContext('2d');

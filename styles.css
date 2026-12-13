@@ -322,12 +322,35 @@ body.organize #assistant { display: none; }
 #update-bar button.icon { background: none; color: var(--marker-ink); font-size: 18px; }
 
 /* ---------- fenêtres de largeur moyenne : la barre du haut reste sur une ligne ---------- */
-@media (max-width: 1420px) {
-  #btn-assistant, #btn-organize { font-size: 0; gap: 0; width: 32px; padding: 0; justify-content: center; }
-  .docname { flex-basis: 130px; }
-  .tools button { font-size: 13px; padding: 0 5px; gap: 4px; }
-}
-@media (max-width: 1180px) { .docname { display: none; } .tools button:not(.icon) svg { display: none; } .tools button { padding: 0 6px; } }
+/* ---------- barre de menus ---------- */
+#menubar { display: flex; align-items: center; gap: 4px; height: 40px; padding: 0 10px 0 12px; background: var(--surface); border-bottom: 1px solid var(--line); }
+#menubar .brand { margin-right: 10px; }
+#menubar .brand .mark { width: 15px; height: 19px; box-shadow: inset 0 -6px 0 var(--marker); }
+#menubar .brand .word { font-size: 21px; }
+#menus { display: flex; align-items: center; gap: 1px; flex: none; }
+#menus button { height: 28px; padding: 0 9px; font-size: 13.5px; font-weight: 500; border-radius: 6px; color: var(--ink); }
+#menus button.open { background: var(--marker); color: var(--marker-ink); }
+#menubar .docname { flex: 1 1 auto; justify-content: center; min-width: 0; }
+#menubar #docname { width: auto; flex: 0 1 440px; min-width: 60px; height: 28px; text-align: center; font-size: 13.5px; font-weight: 600; color: var(--muted); }
+#menubar #docname:hover, #menubar #docname:focus { color: var(--ink); }
+#menubar .group.end { margin-left: 0; gap: 4px; }
+#menubar .group.end button { height: 28px; font-size: 13.5px; }
+#topbar { padding: 6px 12px; gap: 6px; flex-wrap: nowrap; }
+.vsep { width: 1px; height: 22px; background: var(--line); flex: none; margin: 0 2px; }
+#topbar .search { margin-left: auto; flex: 1 1 200px; max-width: 420px; }
+/* menus déroulants */
+.menu { min-width: 280px; padding: 5px; }
+.menu button { height: 30px; gap: 10px; padding: 0 10px 0 8px; font-size: 13.5px; border-radius: 6px; }
+.menu button:hover, .menu button:focus-visible { background: color-mix(in srgb, var(--accent) 13%, transparent); outline: none; }
+.menu button .mi { width: 16px; height: 16px; flex: none; color: var(--muted); display: inline-flex; }
+.menu button .mi svg { width: 16px; height: 16px; }
+.menu button kbd { margin-left: auto; border: 0; background: none; font-size: 11.5px; padding: 0 0 0 18px; }
+.menu .mhead { padding: 7px 10px 3px 34px; font: 600 10.5px/1 var(--font-mono); letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
+@media (max-width: 1100px) { #menubar #btn-assistant, #menubar #btn-organize { font-size: 0; gap: 0; width: 30px; padding: 0; justify-content: center; } }
+@media (max-width: 940px) { #topbar { flex-wrap: wrap; } }
+@media (max-width: 760px) { #menubar { height: auto; flex-wrap: wrap; padding: 4px 8px; } #menus { overflow-x: auto; max-width: 100%; } #menubar .docname { display: none; } }
+@media (max-width: 1420px) { .tools button { font-size: 13px; padding: 0 5px; gap: 4px; } }
+@media (max-width: 1180px) { .tools button:not(.icon) svg { display: none; } .tools button { padding: 0 6px; } }
 
 @media (max-width: 760px) {
   #assistant { position: fixed; inset: 0; width: auto; z-index: 25; }
@@ -336,3 +359,12 @@ body.organize #assistant { display: none; }
   .tools button:not(.icon) { width: 32px; padding: 0; justify-content: center; font-size: 0; gap: 0; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation-duration: 0s !important; transition: none !important; } }
+
+/* ---------- menus : états, fenêtres ---------- */
+.menu { max-height: calc(100vh - 70px); overflow-y: auto; }
+.menu button:disabled { opacity: .38; cursor: default; background: none; }
+.winlist { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; max-height: 50vh; overflow-y: auto; }
+.winlist button { justify-content: flex-start; gap: 10px; height: 38px; border: 1px solid var(--line); border-radius: 8px; padding: 0 12px; }
+.winlist button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.winlist button.done { opacity: .5; text-decoration: line-through; }
+p.hint { color: var(--muted); font-size: 13px; margin: 8px 0 0; }

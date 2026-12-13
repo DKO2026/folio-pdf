@@ -1,6 +1,8 @@
 // Calque d'annotations : rendu SVG, sélection, outils de dessin
 import { S, $, h, uid, emit, on, pushUndo, dropUndo, findAnnot, clamp } from './core.js';
-import { shapeCmds, toD, translate, LH, NOTE, BOX, rotVec, imageBox, FONT_CSS } from './geom.js';
+import { shapeCmds, toD, translate, LH, NOTE, BOX, rotVec, imageBox, FONT_CSS, bbox } from './geom.js';
+import { addAsset, toast } from './core.js';
+import { currentPage } from './viewer.js';
 import { startEdit } from './textedit.js';
 import { views, viewOfNode } from './viewer.js';
 
@@ -165,6 +167,8 @@ export function initAnnots() {
   el.addEventListener('pointercancel', onUp);
   el.addEventListener('dblclick', onDbl);
   document.addEventListener('pointerup', () => { if (S.tool === 'highlight') setTimeout(highlightSelection, 0); });
+  el.addEventListener('pointermove', (e) => trackPointer(viewOfNode(e.target), e));
+  el.addEventListener('pointerleave', () => { lastPos = null; });
   on('annots', redrawAll);
 }
 
@@ -378,6 +382,55 @@ function mergeRects(list) {
     } else out.push({ ...r });
   }
   return out;
+}
+
+// ---------- Presse-papiers ----------
+// Le contenu copié est aussi déposé dans le stockage du navigateur : on peut coller dans une autre fenêtre de Folio.
+const CLIP = 'folio.clip';
+let clip = null, lastPos = null, pasteN = 0;
+export function trackPointer(view, e) {
+  if (!view?.root) { lastPos = null; return; }
+  const [x, y] = clientToBase(view, e.clientX, e.clientY); lastPos = { pageId: view.page.id, x, y };
+}
+export function copySelected(cut = false) {
+  const f = findAnnot(S.sel); if (!f) return false;
+  const a = structuredClone(f.a); delete a._editing;
+  clip = { t: Date.now(), annot: a, asset: a.asset ? S.assets.get(a.asset) : null };
+  try { localStorage.setItem(CLIP, JSON.stringify(clip)); } catch { try { localStorage.removeItem(CLIP); } catch {} }   // image trop lourde : le collage reste possible dans cette fenêtre
+  if (cut) deleteSelected();
+  toast(cut ? 'Annotation coupée.' : 'Annotation copiée.');
+  return true;
+}
+function currentClip() {
+  let c = clip;
+  try { const o = JSON.parse(localStorage.getItem(CLIP)); if (o?.annot && (!c || o.t > c.t)) c = o; } catch {}
+  return c;
+}
+export const hasClip = () => !!currentClip();
+// Dépose une annotation sur la page pointée (centrée sous le pointeur) ou, à défaut, sur la page affichée
+function drop(a, centerOnPointer) {
+  const p = (lastPos && S.pages.find((x) => x.id === lastPos.pageId)) || S.pages[currentPage()]; if (!p) return false;
+  let b = bbox(a);
+  if (lastPos && p.id === lastPos.pageId && centerOnPointer) { translate(a, lastPos.x - (b.x + b.w / 2), lastPos.y - (b.y + b.h / 2)); pasteN = 0; }
+  else { pasteN = (pasteN % 8) + 1; translate(a, 14 * pasteN, 14 * pasteN); }
+  b = bbox(a);
+  translate(a, clamp(b.x, 0, Math.max(0, p.w - b.w)) - b.x, clamp(b.y, 0, Math.max(0, p.h - b.h)) - b.y);
+  pushUndo(); p.annots.push(a);
+  if (S.tool !== 'select') setTool('select');
+  redrawPage(p.id); select(p.id, a.id); emit('annots-edited');
+  return true;
+}
+export function pasteAnnot() {
+  const c = currentClip(); if (!c) return false;
+  const a = structuredClone(c.annot); a.id = uid();
+  if (c.asset) a.asset = addAsset(c.asset);
+  return drop(a, true);
+}
+/** Image venue du presse-papiers du système (capture d'écran, image copiée) : posée comme annotation image. */
+export function pasteImageAsset(asset, w, hh) {
+  const p = (lastPos && S.pages.find((x) => x.id === lastPos.pageId)) || S.pages[currentPage()]; if (!p) return false;
+  const k = Math.min(1, (p.w * 0.6) / w, (p.h * 0.6) / hh);
+  return drop({ id: uid(), type: 'image', asset, x: (p.w - w * k) / 2, y: (p.h - hh * k) / 2, w: w * k, h: hh * k, opacity: 1, angle: p.rot }, !!lastPos);
 }
 
 // ---------- Actions sur la sélection ----------
